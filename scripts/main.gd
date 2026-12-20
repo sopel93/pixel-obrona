@@ -242,7 +242,7 @@ func _layout_hud() -> void:
 	var map_button: Button = root.get_child(2)
 	map_button.position = Vector2(size.x-174,14)
 	map_label.position = Vector2(size.x-290,25)
-	var bottom: HBoxContainer = root.get_child(5)
+	var bottom: HBoxContainer = root.get_child(4)
 	bottom.position = Vector2(0,size.y-78)
 	bottom.size = Vector2(size.x,66)
 	hint_label.position = Vector2(20,size.y-112)
