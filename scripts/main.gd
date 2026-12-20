@@ -252,20 +252,22 @@ func _build_hud() -> void:
 
 	tower_action_panel = PanelContainer.new()
 	tower_action_panel.visible = false
-	tower_action_panel.custom_minimum_size = Vector2(236, 150)
+	tower_action_panel.custom_minimum_size = Vector2(264, 184)
+	tower_action_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	tower_action_panel.add_theme_stylebox_override("panel", _glass_style())
 	root.add_child(tower_action_panel)
 	var tower_actions := VBoxContainer.new()
 	tower_actions.add_theme_constant_override("separation", 7)
 	tower_action_panel.add_child(tower_actions)
 	tower_info_label = Label.new()
-	tower_info_label.add_theme_font_size_override("font_size", 15)
+	tower_info_label.add_theme_font_size_override("font_size", 14)
+	tower_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tower_info_label.add_theme_color_override("font_color", Color("#fff3d6"))
 	tower_actions.add_child(tower_info_label)
-	upgrade_button = _make_float_button("ULEPSZ", Vector2(210, 42))
+	upgrade_button = _make_float_button("ULEPSZ", Vector2(232, 44))
 	upgrade_button.pressed.connect(_on_upgrade_selected_tower)
 	tower_actions.add_child(upgrade_button)
-	sell_button = _make_float_button("SPRZEDAJ", Vector2(210, 42))
+	sell_button = _make_float_button("SPRZEDAJ", Vector2(232, 44))
 	sell_button.pressed.connect(_on_sell_selected_tower)
 	tower_actions.add_child(sell_button)
 
@@ -347,7 +349,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not pressed:
 		return
 	var size := get_viewport_rect().size
-	if point.y < 76 or point.y > size.y-120 or point.x > size.x*0.88:
+	if point.y < 76 or point.y > size.y-120:
 		return
 	for i in range(placed_towers.size()-1, -1, -1):
 		if point.distance_to(placed_towers[i].position) < 48.0:
@@ -398,11 +400,13 @@ func _position_tower_action_panel() -> void:
 	tower_action_panel.reset_size()
 	var panel_size := tower_action_panel.get_combined_minimum_size()
 	var tower_pos: Vector2 = placed_towers[selected_tower_index].position
-	var x := clampf(tower_pos.x - panel_size.x * 0.5, 12.0, size.x - panel_size.x - 12.0)
+	var max_x := maxf(12.0, size.x - panel_size.x - 12.0)
+	var x := clampf(tower_pos.x - panel_size.x * 0.5, 12.0, max_x)
 	var y := tower_pos.y - panel_size.y - 34.0
 	if y < 88.0:
 		y = tower_pos.y + 38.0
-	y = clampf(y, 84.0, size.y - panel_size.y - 92.0)
+	var max_y := maxf(84.0, size.y - panel_size.y - 88.0)
+	y = clampf(y, 84.0, max_y)
 	tower_action_panel.position = Vector2(x, y)
 
 func _refresh_tower_action_panel() -> void:
@@ -412,8 +416,9 @@ func _refresh_tower_action_panel() -> void:
 	var tower: Dictionary = placed_towers[selected_tower_index]
 	var level := int(tower.get("level", 1))
 	var upgrade_cost := 35 if level == 1 else 55
-	var title := str(tower.get("id", "wieża")).to_upper()
-	tower_info_label.text = "%s  •  POZIOM %d/3\nObrażenia: %.1f  |  Zasięg: %.0f\nKoszt ulepszenia: %d zł" % [title, level, float(tower.get("damage", 0.0)), float(tower.get("range", 0.0)), upgrade_cost]
+	var tower_names := {"archer":"ŁUCZNIK", "cannon":"ARMATA", "frost":"MRÓZ", "bolt":"PIORUN"}
+	var title: String = tower_names.get(str(tower.get("id", "")), "WIEŻA")
+	tower_info_label.text = "%s  •  POZIOM %d/3\nObrażenia: %.1f   |   Zasięg: %.0f\nKoszt ulepszenia: %d zł" % [title, level, float(tower.get("damage", 0.0)), float(tower.get("range", 0.0)), upgrade_cost]
 	upgrade_button.disabled = level >= 3 or gold < upgrade_cost
 	upgrade_button.text = "MAKSYMALNY POZIOM" if level >= 3 else "ULEPSZ • %d zł" % upgrade_cost
 	var invested := int(tower.get("invested", 0))
