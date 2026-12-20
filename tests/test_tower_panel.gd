@@ -16,6 +16,15 @@ func _run_tests() -> void:
 	game.gold = 200
 	game.placed_towers.assign([_tower(Vector2(1240.0, 360.0))])
 
+	_check(not game._upgrade_tower_at(-1), "negative tower index must not upgrade")
+	_check(not game._upgrade_tower_at(99), "out-of-range tower index must not upgrade")
+	_check(game._sell_tower_at(-1) == 0, "negative sale index must return zero")
+	_check(game._sell_tower_at(99) == 0, "out-of-range sale index must return zero")
+	game.gold = 0
+	_check(not game._upgrade_tower_at(0), "upgrade without enough gold must fail")
+	_check(int(game.placed_towers[0].level) == 1, "failed upgrade must preserve the tower level")
+	game.gold = 200
+
 	game._show_tower_action_panel(0)
 	_check(game.tower_action_panel.visible, "selecting a placed tower should show the action panel")
 	_check(game.selected_tower_index == 0, "panel should remember the selected tower index")

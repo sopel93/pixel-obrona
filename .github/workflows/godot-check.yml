@@ -32,8 +32,6 @@ jobs:
         run: godot --headless --path . --quit-after 3
       - name: Run enemy behavior regression tests
         run: godot --headless --path . --script res://tests/test_enemy_behaviors.gd
-      - name: Run tower interaction regression tests
-        run: godot --headless --path . --script res://tests/test_tower_interactions.gd
       - name: Run tower action panel regression tests
         run: godot --headless --path . --script res://tests/test_tower_panel.gd
       - name: Run fantasy art atlas regression tests
