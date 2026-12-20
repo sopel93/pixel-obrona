@@ -36,8 +36,10 @@ try {
   const rect = await canvas.boundingBox();
   let placed = false;
   for (const [col,row] of candidates) {
-    const x = rect.x + (col*48+24)/432*rect.width;
-    const y = rect.y + (row*48+24)/576*rect.height;
+    const scale = Math.min(rect.width/432, rect.height/576);
+    const offsetX = (rect.width-432*scale)/2, offsetY = (rect.height-576*scale)/2;
+    const x = rect.x + offsetX + (col*48+24)*scale;
+    const y = rect.y + offsetY + (row*48+24)*scale;
     await page.mouse.click(x,y);
     if (!(await page.locator('#place').isDisabled())) {
       await page.locator('#place').click();
