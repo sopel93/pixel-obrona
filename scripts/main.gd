@@ -394,7 +394,7 @@ func _update_spawning(delta: float) -> void:
 			reward = 60
 			color = Color("#9b514b")
 			radius = 31.0
-	enemies.append({"kind":kind,"hp":hp,"max_hp":hp,"distance":0.0,"speed":move_speed,"reward":reward,"color":color,"radius":radius})
+	enemies.append({"kind":kind,"hp":hp,"max_hp":hp,"distance":0.0,"speed":move_speed,"slow_timer":0.0,"reward":reward,"color":color,"radius":radius})
 	spawn_timer = 0.78 if kind != "orc" else 1.05
 
 func _update_enemies(delta: float) -> void:
@@ -402,7 +402,9 @@ func _update_enemies(delta: float) -> void:
 	var total := _path_total(size)
 	for i in range(enemies.size()-1,-1,-1):
 		var enemy: Dictionary = enemies[i]
-		enemy.distance += enemy.speed * delta
+		enemy.slow_timer = maxf(enemy.get("slow_timer",0.0)-delta,0.0)
+		var speed_factor := 0.48 if enemy.slow_timer > 0.0 else 1.0
+		enemy.distance += enemy.speed * speed_factor * delta
 		if enemy.distance >= total:
 			enemies.remove_at(i)
 			lives -= 1 if enemy.kind != "boss" else 3
@@ -447,11 +449,25 @@ func _update_projectiles(delta: float) -> void:
 		var step := shot.speed * delta
 		if direction.length() <= step:
 			target.hp -= shot.damage
+			if shot.tower_id == "frost":
+				target.slow_timer = 1.8
+			elif shot.tower_id == "cannon":
+				for nearby in enemies:
+					if nearby != target and _path_position(nearby.distance,get_viewport_rect().size).distance_to(target_pos) <= 58.0:
+						nearby.hp -= shot.damage * 0.55
+			elif shot.tower_id == "bolt":
+				var chained := false
+				for nearby in enemies:
+					if nearby != target and _path_position(nearby.distance,get_viewport_rect().size).distance_to(target_pos) <= 82.0:
+						nearby.hp -= shot.damage * 0.65
+						chained = true
+						break
 			effects.append({"position":target_pos,"life":0.22,"max_life":0.22,"radius":13.0,"color":shot.color})
-			if target.hp <= 0:
-				gold += target.reward
-				enemies.erase(target)
-				_update_status()
+			for enemy_check in enemies.duplicate():
+				if enemy_check.hp <= 0:
+					gold += enemy_check.reward
+					enemies.erase(enemy_check)
+					_update_status()
 			projectiles.remove_at(i)
 		else:
 			shot.position += direction.normalized() * step
