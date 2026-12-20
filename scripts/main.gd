@@ -121,6 +121,12 @@ func _draw() -> void:
 		draw_circle(p, selected_tower.range, Color(0.5,0.9,0.65,0.07))
 		draw_arc(p, selected_tower.range, 0, TAU, 64, Color(0.7,1.0,0.75,0.65), 2.0)
 
+
+func _atlas_sprite_size(height: float) -> Vector2:
+	# Wszystkie komórki atlasu mają 128×144 px; zachowujemy ich proporcje.
+	var safe_height := maxf(height, 0.0)
+	return Vector2(safe_height * (128.0 / 144.0), safe_height)
+
 func _draw_environment(size: Vector2) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 82731 + map_index * 913
@@ -144,7 +150,8 @@ func _draw_environment(size: Vector2) -> void:
 		if _is_near_path(p, size, 92.0):
 			continue
 		var region: Rect2 = ENVIRONMENT_REGIONS[map_index][decoration_rng.randi_range(0, 3)]
-		var sprite_size := Vector2(decoration_rng.randf_range(42.0, 76.0), decoration_rng.randf_range(48.0, 88.0))
+		var sprite_height := decoration_rng.randf_range(48.0, 88.0)
+		var sprite_size := _atlas_sprite_size(sprite_height)
 		draw_texture_rect_region(ENVIRONMENT_ATLAS, Rect2(p - sprite_size * 0.5, sprite_size), region)
 		drawn += 1
 
@@ -157,12 +164,14 @@ func _world_path(size: Vector2) -> PackedVector2Array:
 func _draw_goal(size: Vector2) -> void:
 	var path_points := _world_path(size)
 	var p: Vector2 = path_points[path_points.size() - 1]
-	draw_texture_rect_region(FANTASY_ATLAS, Rect2(p - Vector2(52, 74), Vector2(104, 124)), ART_REGIONS["castle"])
+	var sprite_size := _atlas_sprite_size(124.0)
+	draw_texture_rect_region(FANTASY_ATLAS, Rect2(p - Vector2(sprite_size.x * 0.5, 74.0), sprite_size), ART_REGIONS["castle"])
 
 func _draw_tower(p: Vector2, tint: Color, level: int, tower_id: String) -> void:
 	draw_circle(p + Vector2(0, 25), 34, Color(0, 0, 0, 0.24))
 	var source: Rect2 = ART_REGIONS.get(tower_id, ART_REGIONS["archer"])
-	draw_texture_rect_region(FANTASY_ATLAS, Rect2(p - Vector2(36, 48), Vector2(72, 96)), source)
+	var sprite_size := _atlas_sprite_size(96.0)
+	draw_texture_rect_region(FANTASY_ATLAS, Rect2(p - Vector2(sprite_size.x * 0.5, 48.0), sprite_size), source)
 	for i in range(level):
 		draw_circle(p + Vector2(-9 + i * 9, 43), 3.0, Color("#ffe08a"))
 
@@ -172,7 +181,8 @@ func _draw_enemy(enemy: Dictionary, size: Vector2) -> void:
 	var radius: float = float(enemy.get("radius", 17.0))
 	var bob := sin(float(Time.get_ticks_msec()) * 0.006 + float(enemy.get("distance", 0.0)) * 0.025) * 1.8
 	var p := path_point + Vector2(0, bob)
-	var sprite_size := Vector2.ONE * (radius * (3.15 if kind == "boss" else 2.85))
+	var sprite_height := radius * (3.15 if kind == "boss" else 2.85)
+	var sprite_size := _atlas_sprite_size(sprite_height)
 	draw_circle(path_point + Vector2(0, radius * 0.9), radius * 1.2, Color(0, 0, 0, 0.24))
 	var source: Rect2 = ART_REGIONS.get(kind, ART_REGIONS["slime"])
 	draw_texture_rect_region(FANTASY_ATLAS, Rect2(p - sprite_size * 0.5, sprite_size), source)
