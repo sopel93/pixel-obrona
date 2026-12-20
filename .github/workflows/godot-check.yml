@@ -2,7 +2,7 @@ name: Godot project validation
 
 # Keep only the newest validation run for this branch; stale queued runs are superseded.
 concurrency:
-  group: godot-validation-${{ github.ref }}
+  group: pixel-obrona-godot-validation
   cancel-in-progress: true
 
 on:
