@@ -335,13 +335,46 @@ func _unhandled_input(event: InputEvent) -> void:
 		hint_label.text = "Za mało złota."
 		return
 	gold -= selected_tower.cost
-	placed_towers.append({"position":point,"color":selected_tower.color,"id":selected_tower.id,"range":selected_tower.range,"damage":selected_tower.damage,"cooldown":selected_tower.cooldown,"timer":0.2,"level":1})
+	placed_towers.append({"position":point,"color":selected_tower.color,"id":selected_tower.id,"range":selected_tower.range,"damage":selected_tower.damage,"cooldown":selected_tower.cooldown,"timer":0.2,"level":1,"invested":selected_tower.cost})
 	hint_label.text = "%s postawiony." % selected_tower.label
 	selected_tower = {}
 	for button in tower_buttons:
 		button.modulate = Color.WHITE
 	_update_status()
 	queue_redraw()
+
+func _upgrade_tower_at(index: int) -> bool:
+	if index < 0 or index >= placed_towers.size():
+		return false
+	var tower: Dictionary = placed_towers[index]
+	var level: int = int(tower.get("level", 1))
+	if level >= 3:
+		return false
+	var upgrade_cost: int = 35 if level == 1 else 55
+	if gold < upgrade_cost:
+		return false
+	gold -= upgrade_cost
+	tower["level"] = level + 1
+	tower["damage"] = float(tower.get("damage", 0.0)) * 1.35
+	tower["range"] = float(tower.get("range", 0.0)) + 12.0
+	tower["cooldown"] = float(tower.get("cooldown", 1.0)) * 0.92
+	tower["invested"] = int(tower.get("invested", 0)) + upgrade_cost
+	placed_towers[index] = tower
+	_update_status()
+	queue_redraw()
+	return true
+
+func _sell_tower_at(index: int) -> int:
+	if index < 0 or index >= placed_towers.size():
+		return 0
+	var tower: Dictionary = placed_towers[index]
+	var invested: int = int(tower.get("invested", 0))
+	var refund: int = roundi(invested * 0.70)
+	placed_towers.remove_at(index)
+	gold += refund
+	_update_status()
+	queue_redraw()
+	return refund
 
 func _is_near_path(point: Vector2, size: Vector2, margin: float) -> bool:
 	var points := _world_path(size)
@@ -385,7 +418,7 @@ func _update_spawning(delta: float) -> void:
 	spawn_timer -= delta
 	if spawn_timer > 0:
 		return
-	var kind := spawn_queue.pop_front()
+	var kind: String = spawn_queue.pop_front()
 	var hp := 26.0 + wave*9.0
 	var move_speed := 48.0
 	var reward := 5
@@ -479,8 +512,8 @@ func _update_projectiles(delta: float) -> void:
 			projectiles.remove_at(i)
 			continue
 		var target_pos := _path_position(target.distance,get_viewport_rect().size)
-		var direction := target_pos - shot.position
-		var step := shot.speed * delta
+		var direction: Vector2 = target_pos - shot.position
+		var step: float = float(shot.speed) * delta
 		if direction.length() <= step:
 			target.hp -= shot.damage
 			if shot.tower_id == "frost":
