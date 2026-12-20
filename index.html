@@ -103,7 +103,7 @@ function mk(i){LVL=i;const L=LV[i];th=L.th;P.F=th.F;P.T=th.T;
  const b=bg.getContext('2d'),has=(c,r)=>path.has(c+','+r);
  for(let r=0;r<H;r++)for(let c=0;c<W;c++){const p=has(c,r);b.fillStyle=p?th.p:((c+r)%2?th.a:th.b);b.fillRect(c*T,r*T,T,T);
   // richer texture
-  for(let n=0;n<8;n++){const x=c*T+Math.floor(rnd()*14),y=r*T+Math.floor(rnd()*14);b.fillStyle=p?(rnd()<.7?th.q:th.e):(rnd()<.2?'#f2e8c9':th.t);b.fillRect(x,y,2,2)}
+  for(let n=0;n<26;n++){const x=c*T+Math.floor(rnd()*(T-3)),y=r*T+Math.floor(rnd()*(T-3));b.fillStyle=p?(rnd()<.7?th.q:th.e):(rnd()<.2?'#f2e8c9':th.t);b.fillRect(x,y,1+Math.floor(rnd()*3),1+Math.floor(rnd()*3))}
   if(p){b.fillStyle=th.e;if(!has(c,r-1))b.fillRect(c*T,r*T,T,3);if(!has(c,r+1))b.fillRect(c*T,r*T+T-3,T,3);if(!has(c-1,r))b.fillRect(c*T,r*T,3,T);if(!has(c+1,r))b.fillRect(c*T+T-3,r*T,3,T)}
   // subtle highlight
   if(!p && rnd()<.15){b.fillStyle='rgba(255,255,255,.08)';b.fillRect(c*T+2,r*T+2,4,4)}}
@@ -150,7 +150,7 @@ function upd(dt){
 function draw(){
  g.save();if(shake>0){shake-=.016;g.translate((Math.random()-.5)*3,(Math.random()-.5)*3)}g.drawImage(bg,0,0);for(const k of blocked){const[c,r]=k.split(',');g.fillStyle='rgba(0,0,0,.25)';g.fillRect(c*T+2,r*T+13,12,2);spr(S.tree,c*T,r*T)}marks();
  for(const t of tw){const x=t.c*T,y=t.r*T;g.fillStyle='rgba(0,0,0,.4)';g.fillRect(x+2,y+14,12,3);if(t.l>=2){g.fillStyle='rgba(255,215,80,'+(.15+.08*Math.sin(tm*5))+')';g.fillRect(x-1,y-1,18,18)}if(t.l==3){g.fillStyle='rgba(244,197,66,'+(.3+.15*Math.sin(tm*6))+')';g.fillRect(x,y+10,16,6)}spr(S[t.k],x,y);if(t.fl>0){t.fl-=.016;g.fillStyle='#fff';g.fillRect(x+5,y+(t.k=='cannon'?1:2),6,4)}for(let i=0;i<t.l;i++){g.fillStyle='#ffd54f';g.fillRect(x+1+i*5,y+1,4,4);g.fillStyle='#fff8d0';g.fillRect(x+2+i*5,y+2,2,2)}}
- for(const e of en){const[x,y]=pos(e.d),b=Math.round(Math.sin(tm*8+e.d)*1.2);const bs=e.t=='boss'?3:e.t=='mini'?1:2,o=bs*4,yo=y-o-4;g.fillStyle='rgba(0,0,0,.35)';g.fillRect(x-o+1,y+o-1,o*2-2,3);spr(S[e.t],Math.round(x-o),Math.round(y-o+b-(e.t=='bat'?4:0)),bs,Math.floor(tm*5+e.d/12)%2);
+ for(const e of en){const[x,y]=pos(e.d),b=Math.round(Math.sin(tm*8+e.d)*1.2);const bs=e.t=='boss'?9:e.t=='mini'?3:6,o=bs*4,yo=y-o-4;g.fillStyle='rgba(0,0,0,.35)';g.fillRect(x-o+1,y+o-1,o*2-2,3);spr(S[e.t],Math.round(x-o),Math.round(y-o+b-(e.t=='bat'?4:0)),bs,Math.floor(tm*5+e.d/12)%2);
   // better health bar
   g.fillStyle='#000';g.fillRect(x-7,yo,14,4);g.fillStyle=e.po>0?'#7de35c':e.fr>0||e.sl>0?'#80e8ff':'#ff5a45';g.fillRect(x-6,yo+1,Math.max(0,12*e.hp/e.mx),2);if(e.hp/e.mx>0.6)g.fillStyle='#fff';g.fillRect(x-6,yo+1,Math.max(0,12*e.hp/e.mx),1)}
  for(const p of pj){g.fillStyle=p.t.k=='cannon'?'#222':p.t.k=='frost'?'#80e8ff':p.t.k=='bolt'?'#ffd54f':'#fff';const z=p.t.k=='cannon'?5:3;g.fillRect(Math.round(p.x-z/2),Math.round(p.y-z/2),z,z);if(p.t.k!='cannon'){g.fillStyle='rgba(255,255,255,.5)';g.fillRect(Math.round(p.x-1),Math.round(p.y-1),2,2)}}
