@@ -106,7 +106,7 @@ function mk(i){LVL=i;const L=LV[i];th=L.th;P.F=th.F;P.T=th.T;
 // state
 let gold,lives,wave,en,tw,pj,fx,queue,spawnT,running,over,sel='archer',picked=null,speed=1,tm=0,msg='',shake=0,endFn=null,paused=false,fcd=0,bf={dmg:1,rng:1,cd:1,t:{}},perkOn=false;
 let preview={x:-999,y:-999,show:false};
-function reset(i=0){mk(i);gold=120+i*50;lives=15;wave=0;shake=0;fcd=0;bf={dmg:1,rng:1,cd:1,t:{}};perkOn=false;en=[];tw=[];pj=[];fx=[];queue=[];running=false;over=false;picked=null;spawnT=0;$('ov').style.display='none';say('Poziom '+(LVL+1)+': '+LV[LVL].n+'. Buduj przy ścieżce.')}
+function reset(i=0){mk(i);gold=120+i*50;lives=15;wave=0;shake=0;fcd=0;bf={dmg:1,rng:1,cd:1,t:{}};perkOn=false;paused=false;$('pz').textContent='||';preview.show=false;en=[];tw=[];pj=[];fx=[];queue=[];running=false;over=false;picked=null;spawnT=0;$('ov').style.display='none';say('Poziom '+(LVL+1)+': '+LV[LVL].n+'. Buduj przy ścieżce.')}
 let mute=false,ac,unl=1;try{unl=+localStorage.getItem('po-unl')||1}catch(e){}
 function snd(f,d=.06,tp='square',v=.04){if(mute)return;try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();if(ac.state=='suspended')ac.resume();const o=ac.createOscillator(),k=ac.createGain(),n=ac.currentTime;o.type=tp;o.frequency.value=f;k.gain.setValueAtTime(v,n);k.gain.exponentialRampToValueAtTime(.0001,n+d);o.connect(k);k.connect(ac.destination);o.start();o.stop(n+d)}catch(e){}}
 function menu(){$('ov').style.display='none';$('mm').style.display='flex';$('lb').innerHTML='';LV.forEach((L,i)=>{const b=document.createElement('button');b.textContent=(i+1)+'. '+L.n+(i<unl?'':' (zablokowany)');b.disabled=i>=unl;b.onclick=()=>{$('mm').style.display='none';reset(i)};$('lb').appendChild(b)});const r=document.createElement('button');r.textContent='Resetuj postęp';r.onclick=()=>{try{localStorage.removeItem('po-unl');localStorage.removeItem('po-best')}catch(e){};unl=1;menu()};$('lb').appendChild(r)}
@@ -166,8 +166,9 @@ function ui(){
     if(t.spl) m += ' | Splash';
     if(t.slow) m += ' | Spowalnia';
     if(t.chain) m += ' | Łańcuch';
-  } else if(!running&&!over&&wave<LV[LVL].w){
-    const w=wave+1;m+=' Fala '+w+': '+(4+w*2+LVL)+' wrogów'+', lotne'+(w>3?', rycerze':'')+(w==LV[LVL].w?', BOSS':'')+'.'
+  }
+  if(!picked&&!running&&!over&&wave<LV[LVL].w){
+    const w=wave+1;m+=' | Fala '+w+': '+(4+w*2+LVL)+' wrogów'+', lotne'+(w>3?', rycerze':'')+(w==LV[LVL].w?', BOSS':'')+'.'
   }
   $('it').textContent=m;
   up.style.display=sl.style.display='none';
