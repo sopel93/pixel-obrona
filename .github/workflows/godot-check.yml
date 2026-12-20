@@ -28,3 +28,5 @@ jobs:
         run: godot --headless --editor --path . --quit
       - name: Launch main scene headlessly
         run: godot --headless --path . --quit-after 3
+      - name: Run enemy behavior regression tests
+        run: godot --headless --path . --script res://tests/test_enemy_behaviors.gd
