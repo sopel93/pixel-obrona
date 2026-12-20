@@ -97,7 +97,8 @@ healer:['..wwww..','.wwwwww.','.wkwwkw.','.wwwwww.','wwrrrrww','.wrrrrw.','.ww..
 const TT={archer:{rng:42,dmg:7,cd:.5,cost:45,n:'Łucznik'},cannon:{rng:36,dmg:22,cd:1.3,cost:85,spl:20,n:'Armata'},frost:{rng:38,dmg:3,cd:.8,cost:65,slow:1,n:'Mróz'},bolt:{rng:40,dmg:12,cd:1.1,cost:105,chain:3,n:'Piorun'}};
 const TM=['pierwszy','ostatni','silny','słaby'],better=(e,b,m)=>m==0?e.d>b.d:m==1?e.d<b.d:m==2?e.hp>b.hp:e.hp<b.hp;
 const BR={archer:{A:['Krytyk',{r:8,d:1.5,cr:.25}],B:['Jad',{c:.6,po:.25}]},cannon:{A:['Ogłusz',{s:10,st:.5}],B:['Podpal',{c:.65,po:.3}]},frost:{A:['Zamróź',{d:3,sl:1,fz:.2}],B:['Piętno',{r:12,d:2,mk:1}]},bolt:{A:['Szok',{ch:3,st:.35}],B:['Zaraza',{d:1.8,po:.35}]}};
-const hurt=(e,d)=>{const v=d*(e.mk>0?1.25:1);e.hp-=v;if(v>=1&&fx.length<60){const[x,y]=pos(e.d);fx.push({x,y:y-6,life:.5,max:.5,tx:Math.round(v),c:v>30?'#f4c542':'#fff'})}},cr=t=>{const x=(t.b&&BR[t.k][t.b][1])||{};return x.cr&&Math.random()<x.cr?2.5:1};
+let testShots=0,testDamageEvents=0;
+const hurt=(e,d)=>{const v=d*(e.mk>0?1.25:1);e.hp-=v;testDamageEvents++;if(v>=1&&fx.length<60){const[x,y]=pos(e.d);fx.push({x,y:y-6,life:.5,max:.5,tx:Math.round(v),c:v>30?'#f4c542':'#fff'})}},cr=t=>{const x=(t.b&&BR[t.k][t.b][1])||{};return x.cr&&Math.random()<x.cr?2.5:1};
 function eff(e,t){const x=(t.b&&BR[t.k][t.b][1])||{};if(x.po){e.po=3;e.pd=st(t).dmg*x.po}if(x.st)e.fr=Math.max(e.fr||0,x.st);if(x.fz&&Math.random()<x.fz)e.fr=Math.max(e.fr||0,1.2);if(x.mk)e.mk=4}
 const st=t=>{const b=TT[t.k],x=(t.b&&BR[t.k][t.b][1])||{};return{rng:(b.rng+(t.l-1)*4+(x.r||0))*U*bf.rng,dmg:1.05*(bf.t[t.k]||1)*bf.dmg*b.dmg*(1+.6*(t.l-1))*(x.d||1),cd:bf.cd*b.cd*(1-.1*(t.l-1))*(x.c||1),spl:((b.spl||0)+(t.l-1)*3+(x.s||0))*U,ch:(b.chain||0)+(t.l-1)+(x.ch||0),sl:1.5+.5*t.l+(x.sl?1.5:0)}};
 function canPlace(c,r){return c>=0&&r>=0&&c<W&&r<H&&!path.has(c+','+r)&&!blocked.has(c+','+r)&&!tw.some(t=>t.c==c&&t.r==r)&&gold>=TT[sel].cost}
@@ -144,7 +145,7 @@ function upd(dt){
  for(const e of en)if(e.t=='healer'&&e.hp>0){e.ht=(e.ht||0)-dt;if(e.ht<=0){e.ht=1;const[a,q]=pos(e.d);for(const o of en)if(o.hp>0&&o!==e){const[x,y]=pos(o.d);if(Math.hypot(x-a,y-q)<32*U)o.hp=Math.min(o.mx,o.hp+o.mx*.08)}fx.push({x:a,y:q,life:.3,max:.3,r:10,c:'#6fd05a'})}}
  for(const t of tw){t.cd-=dt;if(t.cd>0)continue;const s=st(t);let b=null;
   for(const e of en){if(e.hp<=0||(e.t=='bat'&&(t.k=='cannon'||t.k=='frost')))continue;const[p,q]=pos(e.d);if(Math.hypot(p-t.x,q-t.y)<=s.rng&&(!b||better(e,b,t.m||0)))b=e}
-  if(b){pj.push({x:t.x,y:t.y,e:b,t});t.fl=.1;snd(({archer:700,cannon:130,frost:950,bolt:320})[t.k],.05,t.k=='cannon'?'sawtooth':'square',.025);t.cd=s.cd}}
+  if(b){testShots++;pj.push({x:t.x,y:t.y,e:b,t});t.fl=.1;snd(({archer:700,cannon:130,frost:950,bolt:320})[t.k],.05,t.k=='cannon'?'sawtooth':'square',.025);t.cd=s.cd}}
  pj=pj.filter(p=>{if(p.e.hp<=0)return false;const[tx,ty]=pos(p.e.d),dx=tx-p.x,dy=ty-p.y,d=Math.hypot(dx,dy),m=150*U*dt;
   if(d>m){p.px=p.x;p.py=p.y;p.x+=dx/d*m;p.y+=dy/d*m;return true}
   const b=TT[p.t.k],s=st(p.t);
@@ -226,6 +227,7 @@ $('mu').onclick=()=>{mute=!mute;$('mu').textContent=mute?'Cisza':'Dźw'};
 $('fz').onclick=()=>{if(fcd>0||!running||over||paused)return;for(const e of en)e.fr=2.5;fcd=45;snd(200,.3,'triangle',.06)};
 $('mn').onclick=menu;
 $('u2').onclick=()=>{const t=picked;if(!t||t.l!=2)return;const c=Math.round(TT[t.k].cost*1.6);if(gold>=c){gold-=c;t.sp+=c;t.b='B';t.l=3;snd(660,.1)}};
+if(new URLSearchParams(location.search).has('test'))window.__PIXEL_TEST__={snapshot:()=>({gold,lives,wave,running,enemyCount:en.length,towerCount:tw.length,projectileCount:pj.length,shots:testShots,damageEvents:testDamageEvents,time:tm,atlasLoaded:hdAtlas.complete&&hdAtlas.naturalWidth>0,towers:tw.map(t=>({kind:t.k,x:t.x,y:t.y,range:st(t).rng})),enemies:en.map(e=>({kind:e.t,hp:e.hp,distance:e.d}))}),ranges:()=>Object.fromEntries(Object.keys(TT).map(k=>[k,st({k,l:1}).rng]))};
 reset();menu();requestAnimationFrame(loop);
 </script>
 </body>
