@@ -41,7 +41,7 @@ func _test_mini_does_not_split_again(game: Node) -> void:
 func _test_healer_restores_nearby_enemy_health(game: Node) -> void:
 	var ally := _enemy("orc", 0.0, 35.0, 0.0)
 	ally.hp = 20.0
-	game.enemies.assign([_enemy("healer", 0.0, 0.0, 0.0), ally])
+	game.enemies.assign([_enemy("healer", 58.0, 0.0, 0.0), ally])
 	game._update_healer_support(1.0)
 	_check(game.enemies[1].hp > 20.0, "healer must restore health to a nearby living ally")
 
@@ -49,7 +49,7 @@ func _test_healer_does_not_heal_out_of_range_or_over_max(game: Node) -> void:
 	var far_ally := _enemy("orc", 0.0, 500.0, 0.0)
 	far_ally.hp = 20.0
 	var full_ally := _enemy("knight", 105.0, 25.0, 0.0)
-	game.enemies.assign([_enemy("healer", 0.0, 0.0, 0.0), far_ally, full_ally])
+	game.enemies.assign([_enemy("healer", 58.0, 0.0, 0.0), far_ally, full_ally])
 	game._update_healer_support(10.0)
 	_check(is_equal_approx(game.enemies[1].hp, 20.0), "healer must not heal targets outside its support radius")
 	_check(game.enemies[2].hp <= game.enemies[2].max_hp, "healing must never exceed maximum health")
