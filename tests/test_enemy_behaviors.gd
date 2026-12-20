@@ -26,7 +26,7 @@ func _check(condition: bool, message: String) -> void:
 		push_error("FAIL: " + message)
 
 func _test_blob_splits_into_two_minis(game: Node) -> void:
-	game.enemies = [_enemy("blob", 0.0, 0.0, 0.0)]
+	game.enemies.assign([_enemy("blob", 0.0, 0.0, 0.0)])
 	game._process_enemy_deaths()
 	_check(game.enemies.size() == 2, "a defeated blob must create exactly two mini blobs")
 	if game.enemies.size() == 2:
@@ -34,14 +34,14 @@ func _test_blob_splits_into_two_minis(game: Node) -> void:
 		_check(game.enemies[0].hp < 90.0 and game.enemies[0].speed > 45.0, "mini blobs must be weaker and faster than blobs")
 
 func _test_mini_does_not_split_again(game: Node) -> void:
-	game.enemies = [_enemy("mini", 0.0, 0.0, 0.0)]
+	game.enemies.assign([_enemy("mini", 0.0, 0.0, 0.0)])
 	game._process_enemy_deaths()
 	_check(game.enemies.is_empty(), "a defeated mini blob must be removed without splitting")
 
 func _test_healer_restores_nearby_enemy_health(game: Node) -> void:
 	var ally := _enemy("orc", 0.0, 35.0, 0.0)
 	ally.hp = 20.0
-	game.enemies = [_enemy("healer", 0.0, 0.0, 0.0), ally]
+	game.enemies.assign([_enemy("healer", 0.0, 0.0, 0.0), ally])
 	game._update_healer_support(1.0)
 	_check(game.enemies[1].hp > 20.0, "healer must restore health to a nearby living ally")
 
@@ -49,7 +49,7 @@ func _test_healer_does_not_heal_out_of_range_or_over_max(game: Node) -> void:
 	var far_ally := _enemy("orc", 0.0, 500.0, 0.0)
 	far_ally.hp = 20.0
 	var full_ally := _enemy("knight", 105.0, 25.0, 0.0)
-	game.enemies = [_enemy("healer", 0.0, 0.0, 0.0), far_ally, full_ally]
+	game.enemies.assign([_enemy("healer", 0.0, 0.0, 0.0), far_ally, full_ally])
 	game._update_healer_support(10.0)
 	_check(is_equal_approx(game.enemies[1].hp, 20.0), "healer must not heal targets outside its support radius")
 	_check(game.enemies[2].hp <= game.enemies[2].max_hp, "healing must never exceed maximum health")
