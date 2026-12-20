@@ -60,7 +60,7 @@ try {
   await page.waitForFunction(() => {
     const s=window.__PIXEL_TEST__.snapshot();
     return s.shots>0 && s.damageEvents>0;
-  }, {timeout:15000});
+  }, undefined, {timeout:15000});
   await page.waitForTimeout(250);
   const frameB = await hash();
   const combat = await page.evaluate(() => window.__PIXEL_TEST__.snapshot());
