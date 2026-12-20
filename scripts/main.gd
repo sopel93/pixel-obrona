@@ -59,8 +59,10 @@ func _process(delta: float) -> void:
 	var dt := minf(delta, 0.05) * speed
 	_update_spawning(dt)
 	_update_enemies(dt)
+	_update_healer_support(dt)
 	_update_towers(dt)
 	_update_projectiles(dt)
+	_process_enemy_deaths()
 	_update_effects(dt)
 	_check_wave_end()
 	queue_redraw()
@@ -352,7 +354,11 @@ func _start_wave() -> void:
 	var count := 5 + wave * 2 + map_index
 	for i in range(count):
 		var kind := "slime"
-		if wave > 1 and i % 3 == 1:
+		if wave >= 4 and i % 7 == 6:
+			kind = "healer"
+		elif wave >= 3 and i % 6 == 4:
+			kind = "blob"
+		elif wave > 1 and i % 3 == 1:
 			kind = "bat"
 		elif wave > 2 and i % 4 == 3:
 			kind = "orc"
@@ -397,6 +403,18 @@ func _update_spawning(delta: float) -> void:
 			reward = 15
 			color = Color("#77818d")
 			radius = 22.0
+		"blob":
+			hp = 92.0 + wave*13.0
+			move_speed = 42.0
+			reward = 10
+			color = Color("#659e55")
+			radius = 24.0
+		"healer":
+			hp = 58.0 + wave*10.0
+			move_speed = 34.0
+			reward = 9
+			color = Color("#d6b66e")
+			radius = 18.0
 		"boss":
 			hp = 520.0 + wave*65.0
 			move_speed = 22.0
@@ -472,15 +490,53 @@ func _update_projectiles(delta: float) -> void:
 						chained = true
 						break
 			effects.append({"position":target_pos,"life":0.22,"max_life":0.22,"radius":13.0,"color":shot.color})
-			for enemy_check in enemies.duplicate():
-				if enemy_check.hp <= 0:
-					gold += enemy_check.reward
-					enemies.erase(enemy_check)
-					_update_status()
 			projectiles.remove_at(i)
+			_process_enemy_deaths()
 		else:
 			shot.position += direction.normalized() * step
 			projectiles[i] = shot
+
+func _process_enemy_deaths() -> void:
+	# Obsługujemy zgony w jednym miejscu, aby nagroda nie była przyznawana
+	# wielokrotnie, a blob zawsze rozpadał się dokładnie na dwie mini jednostki.
+	for i in range(enemies.size() - 1, -1, -1):
+		var enemy: Dictionary = enemies[i]
+		if float(enemy.get("hp", 0.0)) > 0.0:
+			continue
+		gold += int(enemy.get("reward", 0))
+		if enemy.get("kind", "") == "blob":
+			var child_distance: float = float(enemy.get("distance", 0.0))
+			for child_index in range(2):
+				enemies.append({
+					"kind":"mini",
+					"hp":24.0 + wave * 2.0,
+					"max_hp":24.0 + wave * 2.0,
+					"distance":child_distance,
+					"speed":76.0,
+					"slow_timer":0.0,
+					"reward":2,
+					"color":Color("#91c86c"),
+					"radius":11.0
+				})
+		enemies.remove_at(i)
+	_update_status()
+
+func _update_healer_support(delta: float) -> void:
+	const SUPPORT_RADIUS := 132.0
+	const HEAL_PER_SECOND := 10.0
+	if delta <= 0.0:
+		return
+	for healer in enemies:
+		if healer.get("kind", "") != "healer" or float(healer.get("hp", 0.0)) <= 0.0:
+			continue
+		var healer_distance: float = float(healer.get("distance", 0.0))
+		for ally in enemies:
+			if ally == healer or float(ally.get("hp", 0.0)) <= 0.0:
+				continue
+			if absf(float(ally.get("distance", 0.0)) - healer_distance) > SUPPORT_RADIUS:
+				continue
+			var maximum: float = float(ally.get("max_hp", ally.get("hp", 0.0)))
+			ally.hp = minf(maximum, float(ally.hp) + HEAL_PER_SECOND * delta)
 
 func _update_effects(delta: float) -> void:
 	for i in range(effects.size()-1,-1,-1):
