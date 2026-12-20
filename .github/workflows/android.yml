@@ -2,7 +2,7 @@ name: Android APK
 
 on:
   push:
-    branches: [android-v8.2, feature/tower-stats-placement-preview, feature/placement-confirmation-route-coverage, feature/difficulty-balance, feature/hd2d-visual-overhaul]
+    branches: [android-v8.2, feature/tower-stats-placement-preview, feature/placement-confirmation-route-coverage, feature/difficulty-balance, feature/hd2d-visual-overhaul, feature/hd2d-scale-animation-fix]
   workflow_dispatch:
 
 permissions:
