@@ -1,0 +1,37 @@
+name: Browser gameplay tests
+
+on:
+  push:
+    branches: [feature/hd2d-scale-animation-fix]
+  pull_request:
+    branches: [feature/hd2d-visual-overhaul]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser-gameplay:
+    name: Playwright gameplay and HD rendering
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run browser gameplay test
+        run: npm run test:browser
+      - name: Upload screenshots and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pixel-obrona-browser-test-results
+          path: test-results/
+          if-no-files-found: warn
+          retention-days: 14
