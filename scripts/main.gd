@@ -10,10 +10,10 @@ const TOWER_TYPES := [
 	{"id":"bolt","label":"Piorun","cost":105,"color":Color("#e7d66c"),"range":138.0,"damage":14.0,"cooldown":1.15}
 ]
 const MAPS := [
-	{"name":"Łąka","ground":Color("#526f43"),"path":Color("#b9a17a"),"points":[Vector2(-0.02,0.57),Vector2(0.18,0.57),Vector2(0.31,0.38),Vector2(0.48,0.38),Vector2(0.62,0.61),Vector2(0.82,0.61),Vector2(1.02,0.43)]},
-	{"name":"Pustynia","ground":Color("#c5a568"),"path":Color("#80613d"),"points":[Vector2(-0.02,0.35),Vector2(0.18,0.35),Vector2(0.31,0.62),Vector2(0.49,0.62),Vector2(0.62,0.35),Vector2(0.82,0.35),Vector2(1.02,0.57)]},
-	{"name":"Lodowa twierdza","ground":Color("#a9c5d5"),"path":Color("#667f9a"),"points":[Vector2(-0.02,0.64),Vector2(0.16,0.64),Vector2(0.29,0.36),Vector2(0.47,0.36),Vector2(0.61,0.62),Vector2(0.81,0.62),Vector2(1.02,0.36)]},
-	{"name":"Ciemny Las","ground":Color("#344b36"),"path":Color("#756044"),"points":[Vector2(-0.02,0.43),Vector2(0.17,0.43),Vector2(0.29,0.65),Vector2(0.48,0.65),Vector2(0.62,0.36),Vector2(0.82,0.36),Vector2(1.02,0.58)]}
+	{"name":"Łąka","ground":Color("#526f43"),"path":Color("#b9a17a"),"points":[Vector2(-0.02,0.57),Vector2(0.18,0.57),Vector2(0.31,0.38),Vector2(0.48,0.38),Vector2(0.62,0.61),Vector2(0.82,0.61),Vector2(0.91,0.43)]},
+	{"name":"Pustynia","ground":Color("#c5a568"),"path":Color("#80613d"),"points":[Vector2(-0.02,0.35),Vector2(0.18,0.35),Vector2(0.31,0.62),Vector2(0.49,0.62),Vector2(0.62,0.35),Vector2(0.82,0.35),Vector2(0.91,0.57)]},
+	{"name":"Lodowa twierdza","ground":Color("#a9c5d5"),"path":Color("#667f9a"),"points":[Vector2(-0.02,0.64),Vector2(0.16,0.64),Vector2(0.29,0.36),Vector2(0.47,0.36),Vector2(0.61,0.62),Vector2(0.81,0.62),Vector2(0.91,0.36)]},
+	{"name":"Ciemny Las","ground":Color("#344b36"),"path":Color("#756044"),"points":[Vector2(-0.02,0.43),Vector2(0.17,0.43),Vector2(0.29,0.65),Vector2(0.48,0.65),Vector2(0.62,0.36),Vector2(0.82,0.36),Vector2(0.91,0.58)]}
 ]
 
 var map_index := 0
@@ -41,6 +41,10 @@ var end_panel: PanelContainer
 var end_label: Label
 var end_button: Button
 var tower_buttons: Array[Button] = []
+var _cached_path_size := Vector2.ZERO
+var _cached_path_map := -1
+var _cached_segments: Array[Dictionary] = []
+var _cached_path_total := 0.0
 
 func _ready() -> void:
 	_build_hud()
@@ -104,7 +108,8 @@ func _world_path(size: Vector2) -> PackedVector2Array:
 	return result
 
 func _draw_goal(size: Vector2) -> void:
-	var p := Vector2(size.x*0.91, size.y*0.43)
+	var path_points := _world_path(size)
+	var p: Vector2 = path_points[path_points.size()-1]
 	draw_circle(p, 48, Color("#354b37"))
 	draw_circle(p, 37, Color("#b4b9a4"))
 	draw_rect(Rect2(p+Vector2(-16,-20),Vector2(32,42)),Color("#586d7b"))
@@ -130,16 +135,23 @@ func _draw_enemy(enemy: Dictionary, size: Vector2) -> void:
 	draw_rect(Rect2(bar.position,Vector2(bar.size.x*maxf(enemy.hp/enemy.max_hp,0),bar.size.y)),Color("#d65c4e"))
 
 func _path_lengths(size: Vector2) -> Array[Dictionary]:
+	if _cached_path_map == map_index and _cached_path_size == size and not _cached_segments.is_empty():
+		return _cached_segments
 	var points := _world_path(size)
 	var segments: Array[Dictionary] = []
 	var total := 0.0
 	for i in range(1,points.size()):
 		var a: Vector2 = points[i-1]
 		var b: Vector2 = points[i]
-		var length := a.distance_to(b)
-		segments.append({"a":a,"b":b,"start":total,"length":length})
-		total += length
-	return segments
+		var segment_length := a.distance_to(b)
+		if segment_length > 0.001:
+			segments.append({"a":a,"b":b,"start":total,"length":segment_length})
+			total += segment_length
+	_cached_path_size = size
+	_cached_path_map = map_index
+	_cached_segments = segments
+	_cached_path_total = total
+	return _cached_segments
 
 func _path_position(distance: float, size: Vector2) -> Vector2:
 	var segments := _path_lengths(size)
@@ -150,11 +162,8 @@ func _path_position(distance: float, size: Vector2) -> Vector2:
 	return _world_path(size)[-1]
 
 func _path_total(size: Vector2) -> float:
-	var segments := _path_lengths(size)
-	if segments.is_empty():
-		return 0.0
-	var last: Dictionary = segments[-1]
-	return last.start + last.length
+	_path_lengths(size)
+	return _cached_path_total
 
 func _build_hud() -> void:
 	hud = CanvasLayer.new()
