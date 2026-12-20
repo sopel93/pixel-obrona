@@ -19,6 +19,9 @@ Nowa wersja jest rozwijana równolegle. Dotychczasowa gra HTML/Canvas pozostaje 
 - Podstawowa ekonomia, życie, nagrody za pokonanie wrogów.
 - Cztery typy wież z zasięgiem, wyborem celu i pociskami.
 - Budowanie przez wybór ikony i dotknięcie wolnego pola.
+- Dotknięcie postawionej wieży otwiera półprzezroczysty panel kontekstowy z poziomem, obrażeniami, zasięgiem oraz akcjami ulepszania i sprzedaży.
+- Ulepszanie do poziomu 3; sprzedaż zwraca 70% łącznej zainwestowanej kwoty.
+- Panel dopasowuje położenie do krawędzi ekranu i pozostaje na mapie jako nakładka.
 - Pływający HUD, pauza i przełączanie map.
 - Grafika nadal jest technicznym placeholderem; nie jest finalną oprawą artystyczną.
 
@@ -27,7 +30,7 @@ Nowa wersja jest rozwijana równolegle. Dotychczasowa gra HTML/Canvas pozostaje 
 - `scenes/main.tscn` — scena startowa.
 - `scripts/main.gd` — prototyp planszy i podstawowej mechaniki.
 - `tests/test_enemy_behaviors.gd` — testy regresyjne podziału blobów i leczenia.
-- `.github/workflows/godot-check.yml` — walidacja projektu i testy w Godot headless.
+- `.github/workflows/godot-check.yml` — walidacja projektu i testy regresyjne w Godot headless.
 
 ## Weryfikacja
 GitHub Actions potwierdził: import i parsowanie projektu PASS, uruchomienie sceny headless PASS, testy blobów i uzdrowicieli PASS (commit `11457687`). Nadal wymagane są testy dotykowe na Androidzie, balans wszystkich fal i eksport APK.
