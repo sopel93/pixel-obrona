@@ -48,7 +48,7 @@ func _test_healer_restores_nearby_enemy_health(game: Node) -> void:
 func _test_healer_does_not_heal_out_of_range_or_over_max(game: Node) -> void:
 	var far_ally := _enemy("orc", 0.0, 500.0, 0.0)
 	far_ally.hp = 20.0
-	var full_ally := _enemy("knight", 0.0, 25.0, 0.0)
+	var full_ally := _enemy("knight", 105.0, 25.0, 0.0)
 	game.enemies = [_enemy("healer", 0.0, 0.0, 0.0), far_ally, full_ally]
 	game._update_healer_support(10.0)
 	_check(is_equal_approx(game.enemies[1].hp, 20.0), "healer must not heal targets outside its support radius")
@@ -65,7 +65,7 @@ func _enemy(kind: String, hp: float, distance: float, unused: float) -> Dictiona
 	var data: Dictionary = defaults[kind].duplicate(true)
 	var maximum: float = data.hp
 	data["kind"] = kind
-	data["hp"] = maximum if hp <= 0.0 else hp
+	data["hp"] = hp
 	data["max_hp"] = maximum
 	data["distance"] = distance
 	data["speed"] = data.speed
