@@ -566,17 +566,22 @@ func _update_healer_support(delta: float) -> void:
 	const HEAL_PER_SECOND := 10.0
 	if delta <= 0.0:
 		return
-	for healer in enemies:
+	for healer_index in range(enemies.size()):
+		var healer: Dictionary = enemies[healer_index]
 		if healer.get("kind", "") != "healer" or float(healer.get("hp", 0.0)) <= 0.0:
 			continue
 		var healer_distance: float = float(healer.get("distance", 0.0))
-		for ally in enemies:
-			if ally == healer or float(ally.get("hp", 0.0)) <= 0.0:
+		for ally_index in range(enemies.size()):
+			if ally_index == healer_index:
+				continue
+			var ally: Dictionary = enemies[ally_index]
+			if float(ally.get("hp", 0.0)) <= 0.0:
 				continue
 			if absf(float(ally.get("distance", 0.0)) - healer_distance) > SUPPORT_RADIUS:
 				continue
 			var maximum: float = float(ally.get("max_hp", ally.get("hp", 0.0)))
-			ally.hp = minf(maximum, float(ally.hp) + HEAL_PER_SECOND * delta)
+			ally["hp"] = minf(maximum, float(ally.get("hp", 0.0)) + HEAL_PER_SECOND * delta)
+			enemies[ally_index] = ally
 
 func _update_effects(delta: float) -> void:
 	for i in range(effects.size()-1,-1,-1):
