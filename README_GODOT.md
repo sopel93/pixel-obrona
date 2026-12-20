@@ -23,7 +23,7 @@ Nowa wersja jest rozwijana równolegle. Dotychczasowa gra HTML/Canvas pozostaje 
 - Ulepszanie do poziomu 3; sprzedaż zwraca 70% łącznej zainwestowanej kwoty.
 - Panel dopasowuje położenie do krawędzi ekranu i pozostaje na mapie jako nakładka.
 - Pływający HUD, pauza i przełączanie map.
-- Grafika nadal jest technicznym placeholderem; nie jest finalną oprawą artystyczną.
+- Podłączono oryginalne atlasy fantasy i dekoracji środowiska; jest to pierwszy etap oprawy, jeszcze nie finalna grafika produkcyjna.
 
 ## Struktura
 - `project.godot` — ustawienia projektu, orientacja Android.
