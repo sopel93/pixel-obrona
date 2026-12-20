@@ -2,7 +2,7 @@
 <html lang="pl">
 <head>
 <meta charset="utf-8">
-<title>Pixel Obrona v8</title>
+<title>Pixel Obrona v8.1</title>
 <meta name="claude:search" content="Pixelartowa gra tower defense po polsku. Stawiasz trzy rodzaje wież (łucznik, armata, mróz) obok krętej ścieżki i odpierasz kolejne fale potworów, zbierając złoto na ulepszenia. Sterowanie dotykiem, retro 8-bitowy wygląd, podobna do Bloons TD i Kingdom Rush.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
@@ -105,6 +105,7 @@ function mk(i){LVL=i;const L=LV[i];th=L.th;P.F=th.F;P.T=th.T;
 }
 // state
 let gold,lives,wave,en,tw,pj,fx,queue,spawnT,running,over,sel='archer',picked=null,speed=1,tm=0,msg='',shake=0,endFn=null,paused=false,fcd=0,bf={dmg:1,rng:1,cd:1,t:{}},perkOn=false;
+let preview={x:-999,y:-999,show:false};
 function reset(i=0){mk(i);gold=120+i*50;lives=15;wave=0;shake=0;fcd=0;bf={dmg:1,rng:1,cd:1,t:{}};perkOn=false;en=[];tw=[];pj=[];fx=[];queue=[];running=false;over=false;picked=null;spawnT=0;$('ov').style.display='none';say('Poziom '+(LVL+1)+': '+LV[LVL].n+'. Buduj przy ścieżce.')}
 let mute=false,ac,unl=1;try{unl=+localStorage.getItem('po-unl')||1}catch(e){}
 function snd(f,d=.06,tp='square',v=.04){if(mute)return;try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();if(ac.state=='suspended')ac.resume();const o=ac.createOscillator(),k=ac.createGain(),n=ac.currentTime;o.type=tp;o.frequency.value=f;k.gain.setValueAtTime(v,n);k.gain.exponentialRampToValueAtTime(.0001,n+d);o.connect(k);k.connect(ac.destination);o.start();o.stop(n+d)}catch(e){}}
@@ -121,7 +122,7 @@ function win(){over=true;const last=LVL>=LV.length-1;snd(880,.4,'triangle',.06);
 function startWave(){if(over||(running&&(queue.length||wave>=LV[LVL].w)))return;const early=running;if(early){gold+=6+wave*1.5|0;snd(700,.1)}wave++;queue=[];const n=4+wave*2+LVL;for(let i=0;i<n;i++){let t='slime';if(wave>1&&i%3==1)t='bat';if(wave>2&&i%4==3)t='orc';if(wave>3&&i%5==4)t='knight';if(wave>2&&i%6==5)t='blob';if(wave>4&&i%7==6)t='healer';queue.push(t)}if(wave==LV[LVL].w)queue.push('boss');spawnT=0;running=true}
 function upd(dt){
  if(over)return;tm+=dt;fcd=Math.max(0,fcd-dt);
- if(running&&queue.length){spawnT-=dt;if(spawnT<=0){const t=queue.shift(),w=wave,m=1.1+LVL*.4,E={slime:[(15+w*9)*m,25,5],bat:[(9+w*5.5)*m,41,6],orc:[(45+w*19)*m,15.5,12],knight:[(65+w*22)*m,17.5,15],blob:[(30+w*11)*m,19.5,7],healer:[(25+w*7)*m,19.5,8],boss:[(450+w*35)*m*(1+LVL*.28),11.5,55]}[t];const hp=E[0]*.95;en.push({t,hp,mx:hp,sp:E[1],gd:E[2],d:0,sl:0});spawnT=t=='orc'?1.2:Math.max(.45,.72-LVL*.07)}}
+ if(running&&queue.length){spawnT-=dt;if(spawnT<=0){const t=queue.shift(),w=wave,m=1.05+LVL*.25,E={slime:[(15+w*8)*m,25,5],bat:[(9+w*5)*m,41,6],orc:[(42+w*16)*m,15.5,12],knight:[(58+w*18)*m,17.5,15],blob:[(28+w*9)*m,19.5,7],healer:[(23+w*6)*m,19.5,8],boss:[(340+w*25)*m*(1+LVL*.15),11.5,55]}[t];const hp=E[0]*.95;en.push({t,hp,mx:hp,sp:E[1],gd:E[2],d:0,sl:0});spawnT=t=='orc'?1.2:Math.max(.45,.72-LVL*.07)}}
  for(const e of en){e.sl=Math.max(0,e.sl-dt);e.fr=Math.max(0,(e.fr||0)-dt);e.mk=Math.max(0,(e.mk||0)-dt);if(e.po>0){e.po-=dt;e.hp-=e.pd*dt}e.d+=e.sp*(e.fr>0?0:e.sl>0?.5:1)*dt;if(e.d>=TOTAL&&e.hp>0){e.hp=-1;e.esc=1;lives-=e.t=='boss'?3:1;shake=.25;snd(90,.2,'sawtooth',.08)}}
  for(const e of en)if(e.t=='healer'&&e.hp>0){e.ht=(e.ht||0)-dt;if(e.ht<=0){e.ht=1;const[a,q]=pos(e.d);for(const o of en)if(o.hp>0&&o!==e){const[x,y]=pos(o.d);if(Math.hypot(x-a,y-q)<32)o.hp=Math.min(o.mx,o.hp+o.mx*.08)}fx.push({x:a,y:q,life:.3,max:.3,r:10,c:'#6fd05a'})}}
  for(const t of tw){t.cd-=dt;if(t.cd>0)continue;const s=st(t);let b=null;
@@ -148,7 +149,7 @@ function draw(){
   g.fillStyle='#000';g.fillRect(x-7,yo,14,4);g.fillStyle=e.po>0?'#7de35c':e.fr>0||e.sl>0?'#80e8ff':'#ff5a45';g.fillRect(x-6,yo+1,Math.max(0,12*e.hp/e.mx),2);if(e.hp/e.mx>0.6)g.fillStyle='#fff';g.fillRect(x-6,yo+1,Math.max(0,12*e.hp/e.mx),1)}
  for(const p of pj){g.fillStyle=p.t.k=='cannon'?'#222':p.t.k=='frost'?'#80e8ff':p.t.k=='bolt'?'#ffd54f':'#fff';const z=p.t.k=='cannon'?5:3;g.fillRect(Math.round(p.x-z/2),Math.round(p.y-z/2),z,z);if(p.t.k!='cannon'){g.fillStyle='rgba(255,255,255,.5)';g.fillRect(Math.round(p.x-1),Math.round(p.y-1),2,2)}}
  for(const f of fx){const k=f.life/f.max;if(f.tx!==undefined){g.font='5px "Press Start 2P",monospace';g.textAlign='center';g.fillStyle='#000';g.fillText(f.tx,f.x+1,f.y-(1-k)*8+1);g.fillStyle=f.c;g.fillText(f.tx,f.x,f.y-(1-k)*8);continue}if(f.up){g.fillStyle=f.c;g.fillRect(f.x-1,f.y-8-(1-k)*8,3,3)}else{g.strokeStyle=f.c;const r=f.r*(1-k*.5);g.strokeRect(Math.round(f.x-r),Math.round(f.y-r),r*2,r*2)}}
- if(picked){const s=st(picked);g.strokeStyle='rgba(255,255,255,.8)';g.beginPath();g.arc(picked.x,picked.y,s.rng,0,7);g.stroke();g.strokeStyle='#f4c542';g.strokeRect(picked.c*T+.5,picked.r*T+.5,T-1,T-1)}g.fillStyle=vg;g.fillRect(0,0,W*T,H*T);g.restore()
+ if(picked){const s=st(picked);g.strokeStyle='rgba(255,255,255,.8)';g.beginPath();g.arc(picked.x,picked.y,s.rng,0,7);g.stroke();g.strokeStyle='#f4c542';g.strokeRect(picked.c*T+.5,picked.r*T+.5,T-1,T-1)}if(!picked && sel && TT[sel] && preview.show){const r=TT[sel].rng*bf.rng;g.strokeStyle='rgba(244,197,66,.55)';g.beginPath();g.arc(preview.x,preview.y,r,0,7);g.stroke();g.fillStyle='rgba(244,197,66,.08)';g.beginPath();g.arc(preview.x,preview.y,r,0,7);g.fill()}g.fillStyle=vg;g.fillRect(0,0,W*T,H*T);g.restore()
 }
 function ui(){
  $('gd').textContent=gold;$('lv').textContent=lives;$('wv').textContent=wave+'/'+LV[LVL].w;
@@ -175,6 +176,12 @@ function ui(){
 }
 let last=performance.now();
 function loop(n){const dt=Math.min(.05,(n-last)/1000)*speed;last=n;if(!paused&&!perkOn)upd(dt);draw();ui();requestAnimationFrame(loop)}
+cv.addEventListener('pointermove',ev=>{
+ const r=cv.getBoundingClientRect(),s=Math.min(r.width/(W*T),r.height/(H*T)),ox=(r.width-W*T*s)/2,oy=(r.height-H*T*s)/2;
+ const x=(ev.clientX-r.left-ox)/s, y=(ev.clientY-r.top-oy)/s;
+ if(x>=0&&x<W*T&&y>=0&&y<H*T){preview.x=x;preview.y=y;preview.show=true}else preview.show=false;
+});
+cv.addEventListener('pointerleave',()=>preview.show=false);
 cv.addEventListener('pointerdown',ev=>{
  if(over)return;const r=cv.getBoundingClientRect(),s=Math.min(r.width/(W*T),r.height/(H*T)),ox=(r.width-W*T*s)/2,oy=(r.height-H*T*s)/2;
  const c=Math.floor((ev.clientX-r.left-ox)/s/T),rw=Math.floor((ev.clientY-r.top-oy)/s/T);
