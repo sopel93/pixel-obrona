@@ -11,6 +11,7 @@ on:
       - "project.godot"
       - "scenes/**"
       - "scripts/**"
+      - "tests/**"
       - ".github/workflows/godot-check.yml"
 
 jobs:
@@ -32,3 +33,5 @@ jobs:
         run: godot --headless --path . --script res://tests/test_enemy_behaviors.gd
       - name: Run tower interaction regression tests
         run: godot --headless --path . --script res://tests/test_tower_interactions.gd
+      - name: Run tower action panel regression tests
+        run: godot --headless --path . --script res://tests/test_tower_panel.gd
