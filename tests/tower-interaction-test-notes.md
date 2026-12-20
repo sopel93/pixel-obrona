@@ -1,3 +1,5 @@
-# Tower interaction regression test
+# Tower interaction regression coverage
 
-The tower interaction test now instantiates the main PackedScene and adds it to the SceneTree before invoking the production upgrade and sale methods. This mirrors the runtime node lifecycle and ensures CanvasItem redraw requests are exercised in a valid scene context.
+The standalone `test_tower_interactions.gd` runner was removed because it duplicated coverage and had unreliable process termination in headless CI. Its meaningful cases are retained in `test_tower_panel.gd`, which instantiates the main PackedScene in the SceneTree and checks upgrade/sale behavior, maximum level, insufficient gold, invalid indexes, panel state and refund behavior.
+
+The CI workflow now applies per-command timeouts and a job-level timeout so a future hang fails visibly instead of occupying a runner indefinitely.
