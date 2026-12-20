@@ -1,5 +1,10 @@
 name: Godot project validation
 
+# Keep only the newest validation run for this branch; stale queued runs are superseded.
+concurrency:
+  group: godot-validation-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches:
