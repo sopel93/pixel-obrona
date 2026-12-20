@@ -9,7 +9,7 @@ Nowa wersja jest rozwijana równolegle. Dotychczasowa gra HTML/Canvas pozostaje 
 - Trasa wrogów prowadzi od lewej do prawej.
 - HUD i przyciski wież są półprzezroczystymi nakładkami na mapie (CanvasLayer).
 - Zachowanie proporcji elementów; responsywne rozmieszczenie interfejsu.
-- Docelowy styl: realistyczne fantasy, hybrydowe zasoby 2D/2.5D.
+- Docelowy styl: realistyczne fantasy 2D, ręcznie malowane ilustracje; bez hybrydy 2.5D.
 
 ## Aktualny stan prototypu
 - Cztery warianty map z różnymi kolorami i przebiegiem trasy.
@@ -30,17 +30,19 @@ Nowa wersja jest rozwijana równolegle. Dotychczasowa gra HTML/Canvas pozostaje 
 - `scenes/main.tscn` — scena startowa.
 - `scripts/main.gd` — prototyp planszy i podstawowej mechaniki.
 - `tests/test_enemy_behaviors.gd` — testy regresyjne podziału blobów i leczenia.
+- `tests/test_tower_panel.gd` — test panelu wieży, ulepszania, sprzedaży i położenia przy krawędziach.
+- `tests/test_art_assets.gd` — test importu atlasów, granic regionów i zachowania proporcji sprite'ów.
 - `.github/workflows/godot-check.yml` — walidacja projektu i testy regresyjne w Godot headless.
 
 ## Weryfikacja
-GitHub Actions potwierdził: import i parsowanie projektu PASS, uruchomienie sceny headless PASS, testy blobów i uzdrowicieli PASS (commit `11457687`). Nadal wymagane są testy dotykowe na Androidzie, balans wszystkich fal i eksport APK.
+Workflow GitHub Actions jest skonfigurowany do importu i parsowania projektu, uruchomienia sceny headless oraz testów zachowań przeciwników, panelu wieży i atlasów. Wynik należy oceniać dla konkretnego commita; wcześniejszy sukces starszego commita nie potwierdza bieżącego kodu. Import atlasów i testy wymagają świeżego, zakończonego uruchomienia CI. Testy dotykowe na Androidzie, balans wszystkich fal i eksport APK pozostają do wykonania.
 
 ## Następne etapy
-1. Odbiór walidacji Godot i naprawa błędów.
-2. Uzupełnienie mechanik: ulepszanie, sprzedaż, priorytet celowania, zdolności specjalne, menu i progresja czterech map.
-3. Finalne zasoby graficzne map, wież, przeciwników i bossów.
-4. Animacje, VFX, dźwięk i optymalizacja.
-5. Testy urządzeniowe i produkcyjne podpisanie APK.
+1. Potwierdzenie walidacji bieżącego commita w Godot CI.
+2. Dopracowanie proporcji, czytelności i rozmieszczenia grafiki na ekranie telefonu.
+3. Animacje klatkowe przeciwników i wież oraz efekty trafień i magii.
+4. Dalsze testy rozgrywki, balansu fal i czterech map.
+5. Eksport Android, testy dotykowe na urządzeniu i przygotowanie podpisanego APK.
 
 
 ## Ręcznie opracowana oprawa fantasy 2D — pierwszy zestaw
