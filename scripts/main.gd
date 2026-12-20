@@ -112,22 +112,17 @@ func _draw() -> void:
 	for enemy in enemies:
 		_draw_enemy(enemy, size)
 	for projectile in projectiles:
-		draw_circle(projectilefunc _draw_environment(size: Vector2) -> void:
+		draw_circle(projectile.position, projectile.radius, projectile.color)
+	for effect in effects:
+		var alpha: float = clampf(effect.life / effect.max_life, 0.0, 1.0)
+		draw_arc(effect.position, effect.radius * (1.0 + (1.0-alpha)*0.4), 0, TAU, 28, Color(effect.color, alpha), 3.0)
+	if not selected_tower.is_empty():
+		var p := get_global_mouse_position()
+		draw_circle(p, selected_tower.range, Color(0.5,0.9,0.65,0.07))
+		draw_arc(p, selected_tower.range, 0, TAU, 64, Color(0.7,1.0,0.75,0.65), 2.0)
+
+func _draw_environment(size: Vector2) -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 82731 + map_index * 913
-	var drawn := 0
-	for attempt in range(64):
-		if drawn >= 34:
-			break
-		var p := Vector2(rng.randf_range(38.0, size.x - 38.0), rng.randf_range(92.0, size.y - 112.0))
-		if _is_near_path(p, size, 92.0):
-			continue
-		var region: Rect2 = ENVIRONMENT_REGIONS[map_index][rng.randi_range(0, 3)]
-		var width := rng.randf_range(42.0, 76.0)
-		var height := rng.randf_range(48.0, 88.0)
-		draw_texture_rect_region(ENVIRONMENT_ATLAS, Rect2(p - Vector2(width * 0.5, height * 0.5), Vector2(width, height)), region)
-		drawn += 1
-ndomNumberGenerator.new()
 	rng.seed = 82731 + map_index * 913
 	for i in range(110):
 		var p := Vector2(rng.randf_range(0,size.x), rng.randf_range(0,size.y))
@@ -137,6 +132,21 @@ ndomNumberGenerator.new()
 	for i in range(22):
 		var p := Vector2(rng.randf_range(20,size.x-20), rng.randf_range(90,size.y-105))
 		draw_circle(p, rng.randf_range(5,12), Color(0.12,0.18,0.12,0.20))
+
+	# Dekoracje atlasu są rozmieszczane deterministycznie i poza korytarzem trasy.
+	var decoration_rng := RandomNumberGenerator.new()
+	decoration_rng.seed = 82731 + map_index * 913
+	var drawn := 0
+	for attempt in range(64):
+		if drawn >= 34:
+			break
+		var p := Vector2(decoration_rng.randf_range(38.0, size.x - 38.0), decoration_rng.randf_range(92.0, size.y - 112.0))
+		if _is_near_path(p, size, 92.0):
+			continue
+		var region: Rect2 = ENVIRONMENT_REGIONS[map_index][decoration_rng.randi_range(0, 3)]
+		var sprite_size := Vector2(decoration_rng.randf_range(42.0, 76.0), decoration_rng.randf_range(48.0, 88.0))
+		draw_texture_rect_region(ENVIRONMENT_ATLAS, Rect2(p - sprite_size * 0.5, sprite_size), region)
+		drawn += 1
 
 func _world_path(size: Vector2) -> PackedVector2Array:
 	var result := PackedVector2Array()
