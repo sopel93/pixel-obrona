@@ -5,24 +5,24 @@
 <title>Pixel Obrona v8.2</title>
 <meta name="claude:search" content="Pixelartowa gra tower defense po polsku. Stawiasz cztery rodzaje wież (łucznik, armata, mróz, piorun) obok krętej ścieżki i odpierasz kolejne fale potworów, zbierając złoto na ulepszenia. Sterowanie dotykiem, retro 8-bitowy wygląd, podobna do Bloons TD i Kingdom Rush.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#14201f;--panel:#22353a;--ink:#f2e8c9;--gold:#f4c542;--red:#e0533d;--line:#0c1514;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 html{scroll-padding-top:env(safe-area-inset-top,0px)}
-html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font:11px/1.5 "Press Start 2P",ui-monospace,monospace;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font:800 13px/1.45 "Nunito",system-ui,sans-serif;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 #app{height:100%;display:flex;flex-direction:column;gap:8px;padding:8px;max-width:760px;margin:0 auto;box-sizing:border-box}
 #hud{display:flex;justify-content:space-between;align-items:center;gap:6px}
 #hud b{color:var(--gold);font-weight:400}#hud{flex-wrap:wrap}#hud button{min-height:36px;padding:4px 8px;font-size:9px}
 #hud .l b{color:var(--red)}
-#cw{flex:1;min-height:0;position:relative;border:3px solid var(--line);background:#000}
-#c{width:100%;height:100%;object-fit:contain;image-rendering:pixelated;display:block;touch-action:none}
+#cw{flex:1;min-height:0;position:relative;border:1px solid rgba(183,218,226,.24);border-radius:15px;overflow:hidden;background:linear-gradient(145deg,#172c31,#0b171b);box-shadow:0 12px 30px rgba(0,0,0,.32)}
+#c{width:100%;height:100%;object-fit:contain;image-rendering:auto;display:block;touch-action:none}
 button{font:inherit;color:var(--ink);background:var(--panel);border:3px solid var(--line);padding:8px 2px;min-height:44px;cursor:pointer;box-shadow:inset -3px -3px 0 rgba(0,0,0,.35),inset 3px 3px 0 rgba(255,255,255,.12)}
-button:active{transform:translateY(2px)}
+button:active{transform:translateY(1px);filter:brightness(1.15)}
 button.on{border-color:var(--gold)}
 button:disabled{opacity:.45}
 #bar{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}#bar button{font-size:8px}
 #bar small{display:block;color:var(--gold);font-size:8px;margin-top:3px}
-#go{background:#2d6a3a}
+#go{background:linear-gradient(180deg,#32865c,#1d5c43);border-color:#5eb58c}
 #info{display:flex;align-items:center;gap:6px;min-height:46px;background:var(--panel);border:3px solid var(--line);padding:4px 6px}
 #it{flex:1;font-size:8px;line-height:1.8;white-space:pre-line}
 #info button{min-height:38px;padding:4px 3px;font-size:7px}
@@ -44,8 +44,8 @@ button:disabled{opacity:.45}
  </div>
 </div>
 <script>
-const T=16,W=9,H=12,$=id=>document.getElementById(id);
-const cv=$('c'),g=cv.getContext('2d');cv.width=W*T;cv.height=H*T;g.imageSmoothingEnabled=false;
+const T=48,W=9,H=12,$=id=>document.getElementById(id);
+const cv=$('c'),g=cv.getContext('2d');cv.width=W*T;cv.height=H*T;g.imageSmoothingEnabled=true;
 const LV=[
 {n:'Łąka',w:8,pts:[[-1,1],[7,1],[7,4],[1,4],[1,7],[7,7],[7,10],[3,10],[3,12]],th:{a:'#4c8c3f',b:'#468439',t:'#3b7332',p:'#c9a45c',q:'#b08c48',e:'#7a5f2c',F:'#2f6b2a',T:'#6b4423'}},
 {n:'Pustynia',w:10,pts:[[4,-1],[4,2],[1,2],[1,5],[7,5],[7,8],[2,8],[2,12]],th:{a:'#e0c07a',b:'#d9b86d',t:'#c4a05a',p:'#8a6a3e',q:'#755832',e:'#4a3820',F:'#4f8f3a',T:'#4f8f3a'}},
@@ -61,7 +61,11 @@ orc:['..hhhh..','.hhhhhh.','.oooooo.','.okooko.','.oooooo.','nnnnnnnn','.nnnnnn.
 archer:['...ll...','..llll..','.llllll.','..nnnn..','..nknn..','..nnnn..','.hhhhhh.','hhhhhhhh'],
 cannon:['........','...dd...','..dddd..','..dddd..','.hhhhhh.','.hhddhh.','.hhhhhh.','hhhhhhhh'],
 frost:['...cc...','..cwcc..','.ccwccc.','.cccccc.','..cccc..','.hhhhhh.','.hhhhhh.','hhhhhhhh']};
-function spr(m,x,y,z=2,fl=0){for(let r=0;r<8;r++)for(let c=0;c<8;c++){const ch=m[r][fl?7-c:c];if(ch!=='.'){g.fillStyle=P[ch];g.fillRect(x+c*z,y+r*z,z,z)}}}
+function spr(m,x,y,z=6,fl=0){
+ const colors=P;g.save();g.shadowColor="rgba(0,0,0,.28)";g.shadowBlur=z*.55;g.shadowOffsetY=z*.35;
+ for(let r=0;r<8;r++)for(let c=0;c<8;c++){const ch=m[r][fl?7-c:c];if(ch!=="."){const px=x+c*z,py=y+r*z;g.fillStyle=colors[ch]||"#ffffff";g.beginPath();g.roundRect(px+.25,py+.25,z-.5,z-.5,Math.max(1,z*.22));g.fill();g.shadowColor="transparent";g.fillStyle="rgba(255,255,255,.18)";g.fillRect(px+z*.2,py+z*.16,z*.52,Math.max(1,z*.12));g.fillStyle="rgba(0,0,0,.12)";g.fillRect(px+z*.18,py+z*.78,z*.62,Math.max(1,z*.1));g.shadowColor="rgba(0,0,0,.28)";}}
+ g.restore();
+}
 S.bolt=['...yyy..','..yy....','.yyyyy..','...yy...','..yy....','.hhhhhh.','.hhhhhh.','hhhhhhhh'];S.knight=['..dddd..','.dddddd.','.dkddkd.','.dddddd.','hhhhhhhh','.hhhhhh.','.hh..hh.','.dd..dd.'];
 S.blob=['........','..yyyy..','.yyyyyy.','.ykyyky.','yyyyyyyy','yyyyyyyy','.yyyyyy.','........'];S.mini=S.blob;S.healer=['..wwww..','.wwwwww.','.wkwwkw.','.wwwwww.','wwrrrrww','.wrrrrw.','.ww..ww.','.dd..dd.'];
 Object.assign(P,{u:'#b9bfc9',e:'#1c4f94',f:'#bff4fa'});
