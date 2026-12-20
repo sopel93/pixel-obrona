@@ -132,6 +132,13 @@ func _draw_enemy(enemy: Dictionary, size: Vector2) -> void:
 	draw_circle(p,radius,enemy.color)
 	draw_circle(p+Vector2(-radius*0.3,-radius*0.25),radius*0.24,Color(1,0.86,0.75,0.8))
 	draw_circle(p+Vector2(radius*0.3,-radius*0.25),radius*0.24,Color(1,0.86,0.75,0.8))
+	var kind: String = enemy.get("kind", "")
+	if kind == "healer":
+		draw_arc(p, radius + 7.0, 0.0, TAU, 28, Color("#f5d58a",0.72), 2.5)
+		draw_line(p + Vector2(-5,0), p + Vector2(5,0), Color("#fff0bd"), 3.0)
+		draw_line(p + Vector2(0,-5), p + Vector2(0,5), Color("#fff0bd"), 3.0)
+	elif kind == "blob":
+		draw_circle(p + Vector2(0,-radius*0.72), radius*0.16, Color("#c4e58c",0.85))
 	var bar := Rect2(p+Vector2(-radius,-radius-10),Vector2(radius*2,4))
 	draw_rect(bar,Color("#202020"))
 	draw_rect(Rect2(bar.position,Vector2(bar.size.x*maxf(enemy.hp/enemy.max_hp,0),bar.size.y)),Color("#d65c4e"))
