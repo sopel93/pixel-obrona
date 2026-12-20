@@ -174,6 +174,10 @@ function ui(){
   up.style.display=sl.style.display='none';
   $('u2').style.display='none'
 }
+if(picked&&!running&&!over&&wave<LV[LVL].w){
+  const w=wave+1;
+  $('it').textContent+=' | Fala '+w+': '+(4+w*2+LVL)+' wrogów, lotne'+(w>3?', rycerze':'')+(w==LV[LVL].w?', BOSS':'')+'.';
+}
 }
 let last=performance.now();
 function loop(n){const dt=Math.min(.05,(n-last)/1000)*speed;last=n;if(!paused&&!perkOn)upd(dt);draw();ui();requestAnimationFrame(loop)}
