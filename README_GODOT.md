@@ -1,29 +1,37 @@
 # Pixel Obrona — przebudowa Godot 2D
 
-Ten katalog projektu Godot jest rozwijany równolegle do dotychczasowej wersji HTML/Canvas.
+Nowa wersja jest rozwijana równolegle. Dotychczasowa gra HTML/Canvas pozostaje bez zmian.
 
-## Kierunek zatwierdzony
-- Android, orientacja pozioma (Landscape).
-- Plansza zajmuje cały ekran; bez osobnego czarnego panelu sterowania.
-- Trasa przeciwników prowadzi zasadniczo od lewej do prawej.
-- HUD i ikony wież są nakładkami na mapę (CanvasLayer), z półprzezroczystym, lekkim wyglądem.
-- Bazowy układ 1280×720, proporcje grafiki zachowane; dodatkowa przestrzeń na ekranach szerszych niż 16:9.
+## Zatwierdzony kierunek
+- Godot 4.x, Android Landscape.
+- Bazowa rozdzielczość logiczna 1280×720.
+- Pełnoekranowa mapa bez osobnego czarnego paska sterowania.
+- Trasa wrogów prowadzi od lewej do prawej.
+- HUD i przyciski wież są półprzezroczystymi nakładkami na mapie (CanvasLayer).
+- Zachowanie proporcji elementów; responsywne rozmieszczenie interfejsu.
 - Docelowy styl: realistyczne fantasy, hybrydowe zasoby 2D/2.5D.
 
-## Stan
-Pierwszy techniczny blockout: pełnoekranowa plansza pozioma, trasa lewo→prawo, nakładany HUD, wybór i rozmieszczanie wież. Grafika w tej fazie jest wyłącznie zastępcza. Nie jest to jeszcze pełna migracja mechaniki ani finalny build Android.
+## Aktualny stan prototypu
+- Cztery warianty map z różnymi kolorami i przebiegiem trasy.
+- Fale przeciwników: slime, bat, orc, knight i boss.
+- Podstawowa ekonomia, życie, nagrody za pokonanie wrogów.
+- Cztery typy wież z zasięgiem, wyborem celu i pociskami.
+- Budowanie przez wybór ikony i dotknięcie wolnego pola.
+- Pływający HUD, pauza i przełączanie map.
+- Grafika nadal jest technicznym placeholderem; nie jest finalną oprawą artystyczną.
 
 ## Struktura
-- `project.godot` — ustawienia projektu i orientacja.
+- `project.godot` — ustawienia projektu, orientacja Android.
 - `scenes/main.tscn` — scena startowa.
-- `scripts/main.gd` — prototyp planszy i interfejsu.
+- `scripts/main.gd` — prototyp planszy i podstawowej mechaniki.
+- `.github/workflows/godot-check.yml` — walidacja projektu w Godot headless.
 
-## Uruchomienie
-Otwórz folder projektu w Godot 4.x i uruchom scenę `scenes/main.tscn`.
+## Weryfikacja
+Workflow GitHub Actions wykonuje import/parsowanie projektu i uruchamia scenę w trybie headless. Dopiero zielony wynik potwierdzi walidację przez silnik. Nadal wymagane są testy dotykowe na Androidzie, balans wszystkich fal i eksport APK.
 
-## Kolejne etapy
-1. Weryfikacja importu i uruchomienia w Godot 4.x.
-2. Przeniesienie właściwej logiki fal, przeciwników, wież, obrażeń i ekonomii.
-3. Zastąpienie placeholderów licencjonowanymi zasobami graficznymi.
-4. Animacje, efekty, dźwięk i optymalizacja Android.
+## Następne etapy
+1. Odbiór walidacji Godot i naprawa błędów.
+2. Uzupełnienie mechanik: ulepszanie, sprzedaż, priorytet celowania, zdolności specjalne, menu i progresja czterech map.
+3. Finalne zasoby graficzne map, wież, przeciwników i bossów.
+4. Animacje, VFX, dźwięk i optymalizacja.
 5. Testy urządzeniowe i produkcyjne podpisanie APK.
