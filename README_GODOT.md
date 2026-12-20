@@ -13,7 +13,9 @@ Nowa wersja jest rozwijana równolegle. Dotychczasowa gra HTML/Canvas pozostaje 
 
 ## Aktualny stan prototypu
 - Cztery warianty map z różnymi kolorami i przebiegiem trasy.
-- Fale przeciwników: slime, bat, orc, knight i boss.
+- Fale przeciwników: slime, bat, orc, knight, blob, mini blob, healer i boss.
+- Blob po pokonaniu rozpada się na dwie szybsze, słabsze mini jednostki.
+- Healer regeneruje zdrowie żywych sojuszników w zasięgu 132 jednostek; leczenie nie przekracza maksymalnego HP.
 - Podstawowa ekonomia, życie, nagrody za pokonanie wrogów.
 - Cztery typy wież z zasięgiem, wyborem celu i pociskami.
 - Budowanie przez wybór ikony i dotknięcie wolnego pola.
@@ -24,10 +26,11 @@ Nowa wersja jest rozwijana równolegle. Dotychczasowa gra HTML/Canvas pozostaje 
 - `project.godot` — ustawienia projektu, orientacja Android.
 - `scenes/main.tscn` — scena startowa.
 - `scripts/main.gd` — prototyp planszy i podstawowej mechaniki.
-- `.github/workflows/godot-check.yml` — walidacja projektu w Godot headless.
+- `tests/test_enemy_behaviors.gd` — testy regresyjne podziału blobów i leczenia.
+- `.github/workflows/godot-check.yml` — walidacja projektu i testy w Godot headless.
 
 ## Weryfikacja
-Workflow GitHub Actions wykonuje import/parsowanie projektu i uruchamia scenę w trybie headless. Dopiero zielony wynik potwierdzi walidację przez silnik. Nadal wymagane są testy dotykowe na Androidzie, balans wszystkich fal i eksport APK.
+GitHub Actions potwierdził: import i parsowanie projektu PASS, uruchomienie sceny headless PASS, testy blobów i uzdrowicieli PASS (commit `11457687`). Nadal wymagane są testy dotykowe na Androidzie, balans wszystkich fal i eksport APK.
 
 ## Następne etapy
 1. Odbiór walidacji Godot i naprawa błędów.
