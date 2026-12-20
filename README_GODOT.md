@@ -54,3 +54,14 @@ GitHub Actions potwierdził: import i parsowanie projektu PASS, uruchomienie sce
 - Test importu i regionów: `tests/test_art_assets.gd`.
 
 Tym etapem zastępowane są techniczne koła i proste figury postaciami oraz wieżami. Tła map, dekoracje środowiska, animacje klatkowe i eksport Androida pozostają kolejnymi etapami.
+
+
+## Środowiska map — pierwszy pakiet dekoracji
+
+- Dodano osobny atlas SVG 1024×576 px z 16 dekoracjami w komórkach 128×144 px.
+- Łąka: dąb, krzew, kwiaty, skała.
+- Pustynia: kaktus, suchy krzew, piaskowiec, sucha trawa.
+- Lodowa twierdza: ośnieżona sosna, kryształ, głaz lodowy, śnieżna kępa.
+- Ciemny Las: ciemna sosna, martwe drzewo, grzyby, ciernisty krzew.
+- Rozmieszczenie jest deterministyczne i pomija pas przy trasie oraz strefy HUD-u.
+- Test atlasów sprawdza import i 29 regionów obu atlasów.

@@ -3,28 +3,29 @@ extends SceneTree
 var failures: int = 0
 
 func _initialize() -> void:
-	var atlas: Texture2D = load("res://assets/art/fantasy_atlas.svg")
-	_check(atlas != null, "fantasy atlas should import as a texture")
-	if atlas != null:
-		_check(atlas.get_width() == 1024, "atlas width should be 1024 pixels")
-		_check(atlas.get_height() == 432, "atlas height should be 432 pixels")
-		var cell := Vector2(128, 144)
-		var regions := [
-			Rect2(0, 0, 128, 144), Rect2(128, 0, 128, 144), Rect2(256, 0, 128, 144), Rect2(384, 0, 128, 144),
-			Rect2(512, 0, 128, 144), Rect2(640, 0, 128, 144), Rect2(768, 0, 128, 144), Rect2(896, 0, 128, 144),
-			Rect2(0, 144, 128, 144), Rect2(128, 144, 128, 144), Rect2(256, 144, 128, 144), Rect2(384, 144, 128, 144),
-			Rect2(512, 144, 128, 144)
-		]
-		for region in regions:
-			_check(region.position.x >= 0 and region.position.y >= 0, "atlas region must not start outside the image")
-			_check(region.end.x <= atlas.get_width() and region.end.y <= atlas.get_height(), "atlas region must stay inside the image")
-			_check(region.size == cell, "every sprite must use the same source cell size")
+	_test_atlas("res://assets/art/fantasy_atlas.svg", Vector2i(1024, 432), 13)
+	_test_atlas("res://assets/art/environment_atlas.svg", Vector2i(1024, 576), 16)
 	if failures > 0:
 		push_error("Art asset tests failed: %d" % failures)
 		quit(1)
 		return
-	print("PASS: 13 hand-authored fantasy sprites share a valid 128x144 atlas and import correctly")
+	print("PASS: 29 original fantasy sprites across character and biome atlases import with valid 128x144 regions")
 	quit(0)
+
+func _test_atlas(path: String, expected_size: Vector2i, cell_count: int) -> void:
+	var atlas: Texture2D = load(path)
+	_check(atlas != null, "atlas should import as a texture: " + path)
+	if atlas == null:
+		return
+	_check(Vector2i(atlas.get_width(), atlas.get_height()) == expected_size, "atlas should keep expected dimensions: " + path)
+	var columns := expected_size.x / 128
+	var rows := expected_size.y / 144
+	_check(columns * rows >= cell_count, "atlas must contain enough cells: " + path)
+	for index in range(cell_count):
+		var region := Rect2((index % columns) * 128, (index / columns) * 144, 128, 144)
+		_check(region.position.x >= 0 and region.position.y >= 0, "region must start inside atlas: " + path)
+		_check(region.end.x <= atlas.get_width() and region.end.y <= atlas.get_height(), "region must stay inside atlas: " + path)
+		_check(region.size == Vector2(128, 144), "all source cells must use consistent dimensions: " + path)
 
 func _check(condition: bool, message: String) -> void:
 	if not condition:

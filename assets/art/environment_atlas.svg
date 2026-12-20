@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="576" viewBox="0 0 1024 576">
+<defs>
+ <linearGradient id="leaf" x2="1" y2="1"><stop stop-color="#b5d77b"/><stop offset=".48" stop-color="#578447"/><stop offset="1" stop-color="#284b34"/></linearGradient>
+ <linearGradient id="bark" x2="1" y2="1"><stop stop-color="#b47b4c"/><stop offset="1" stop-color="#493526"/></linearGradient>
+ <linearGradient id="sand" x2="1" y2="1"><stop stop-color="#f0d39a"/><stop offset="1" stop-color="#9b7147"/></linearGradient>
+ <linearGradient id="snow" x2="1" y2="1"><stop stop-color="#f7ffff"/><stop offset=".5" stop-color="#a8d7e5"/><stop offset="1" stop-color="#547d9a"/></linearGradient>
+ <linearGradient id="darkleaf" x2="1" y2="1"><stop stop-color="#627e5c"/><stop offset=".5" stop-color="#294434"/><stop offset="1" stop-color="#142b28"/></linearGradient>
+ <linearGradient id="crystal" x2="1" y2="1"><stop stop-color="#f5ffff"/><stop offset=".5" stop-color="#85d7e9"/><stop offset="1" stop-color="#3d7fa6"/></linearGradient>
+</defs>
+<!-- Meadow: oak, shrub, flowers, boulder -->
+<g transform="translate(0 0)">
+ <ellipse cx="64" cy="127" rx="39" ry="8" fill="#172019" opacity=".35"/>
+ <path d="M56 123 58 65 71 65 74 123Z" fill="url(#bark)" stroke="#4b3526" stroke-width="3"/>
+ <path d="M64 89 39 61M67 81 90 55" stroke="#67442c" stroke-width="7" stroke-linecap="round"/>
+ <circle cx="40" cy="53" r="24" fill="#497444"/><circle cx="63" cy="39" r="31" fill="url(#leaf)"/><circle cx="88" cy="55" r="25" fill="#5c8b49"/>
+ <circle cx="48" cy="40" r="10" fill="#c6df8b" opacity=".4"/><circle cx="75" cy="28" r="9" fill="#d5e99a" opacity=".35"/>
+</g>
+<g transform="translate(128 0)">
+ <ellipse cx="64" cy="127" rx="43" ry="7" fill="#172019" opacity=".3"/>
+ <path d="M20 121Q18 92 42 79Q55 62 69 76Q91 62 108 91Q119 113 103 123Z" fill="url(#leaf)" stroke="#2d5036" stroke-width="3"/>
+ <circle cx="39" cy="91" r="18" fill="#79a856"/><circle cx="67" cy="79" r="22" fill="#9cc46a"/><circle cx="91" cy="96" r="20" fill="#4d7b45"/>
+ <path d="M37 99Q62 83 91 103" fill="none" stroke="#d7e99d" stroke-width="4" opacity=".45"/>
+</g>
+<g transform="translate(256 0)">
+ <ellipse cx="64" cy="126" rx="45" ry="6" fill="#172019" opacity=".3"/>
+ <path d="M18 121Q44 103 64 116Q87 101 111 120Z" fill="#527b3e"/>
+ <path d="M35 116 31 79M53 119 56 68M77 119 84 80M96 118 103 72" stroke="#537d40" stroke-width="4" stroke-linecap="round"/>
+ <g fill="#e6c46f" stroke="#9e7042" stroke-width="2"><circle cx="31" cy="77" r="9"/><circle cx="56" cy="66" r="10"/><circle cx="84" cy="78" r="9"/><circle cx="103" cy="70" r="8"/></g>
+ <g fill="#f3e7c7"><circle cx="31" cy="77" r="3"/><circle cx="56" cy="66" r="3"/><circle cx="84" cy="78" r="3"/><circle cx="103" cy="70" r="3"/></g>
+</g>
+<g transform="translate(384 0)">
+ <ellipse cx="64" cy="126" rx="43" ry="7" fill="#172019" opacity=".3"/>
+ <path d="M18 119 27 88 47 76 63 58 83 75 105 91 112 119Z" fill="url(#sand)" stroke="#76634d" stroke-width="4"/>
+ <path d="M29 97 48 88 63 94 82 82 102 101M47 76 54 90M83 75 76 92" fill="none" stroke="#f8e1b4" stroke-width="4" opacity=".7"/>
+</g>
+<!-- Desert: cactus, dry shrub, sandstone, dry grass -->
+<g transform="translate(512 0)">
+ <ellipse cx="64" cy="127" rx="35" ry="7" fill="#392c20" opacity=".35"/>
+ <path d="M53 122V57Q53 44 64 44Q75 44 75 57V122Z" fill="#4e8d55" stroke="#28563a" stroke-width="4"/>
+ <path d="M53 84H43Q34 84 34 74V63M75 95H87Q96 95 96 84V72" fill="none" stroke="#4e8d55" stroke-width="12" stroke-linecap="round"/>
+ <path d="M53 84H43Q34 84 34 74V63M75 95H87Q96 95 96 84V72" fill="none" stroke="#28563a" stroke-width="3" stroke-linecap="round"/>
+ <path d="M62 52V115M69 52V115" stroke="#9bc77a" stroke-width="2" opacity=".7"/>
+ <g stroke="#e5d4a9" stroke-width="2"><path d="M47 72 42 68M81 86 87 81M64 61 60 56"/></g>
+</g>
+<g transform="translate(640 0)">
+ <ellipse cx="64" cy="126" rx="42" ry="6" fill="#392c20" opacity=".3"/>
+ <path d="M64 120 62 65M62 83 34 53M63 91 91 48M63 103 42 87M63 100 91 83" stroke="#7b5736" stroke-width="5" stroke-linecap="round"/>
+ <g fill="none" stroke="#b48b56" stroke-width="4" stroke-linecap="round"><path d="M34 53 24 47M34 53 38 40M91 48 100 38M91 48 86 34M42 87 29 89M91 83 105 78"/></g>
+ <circle cx="64" cy="64" r="5" fill="#d5b27b"/>
+</g>
+<g transform="translate(768 0)">
+ <ellipse cx="64" cy="126" rx="45" ry="7" fill="#392c20" opacity=".3"/>
+ <path d="M15 119 29 91 46 84 58 65 78 71 95 83 112 119Z" fill="url(#sand)" stroke="#866447" stroke-width="4"/>
+ <path d="M30 92 51 98 72 86 96 100M58 65 63 87M78 71 75 91" fill="none" stroke="#f3d9a8" stroke-width="4"/>
+ <path d="M42 109 88 109" stroke="#8f6947" stroke-width="3" opacity=".5"/>
+</g>
+<g transform="translate(896 0)">
+ <ellipse cx="64" cy="127" rx="39" ry="6" fill="#392c20" opacity=".3"/>
+ <path d="M64 122Q50 102 38 104Q50 93 64 98Q79 92 94 105Q76 105 64 122Z" fill="#9b784b"/>
+ <path d="M64 119 47 79M64 119 77 74M64 119 62 65" stroke="#a88656" stroke-width="5" stroke-linecap="round"/>
+ <path d="M45 84 36 76M78 80 89 72M62 72 55 60" stroke="#e0c58c" stroke-width="3"/>
+</g>
+<!-- Ice: snowy pine, crystal, ice boulder, snow tuft -->
+<g transform="translate(0 144)">
+ <ellipse cx="64" cy="127" rx="42" ry="7" fill="#233a4b" opacity=".3"/>
+ <path d="M60 125V50H69V125Z" fill="#654e42"/>
+ <path d="M64 15 34 62H48L25 90H50L33 113H96L78 90H103L80 62H94Z" fill="url(#darkleaf)" stroke="#365c72" stroke-width="3"/>
+ <path d="M64 15 48 61 57 56 43 88 64 78 85 88 71 56 80 61Z" fill="url(#snow)" opacity=".9"/>
+ <path d="M38 91H90M48 65H81" stroke="#f4ffff" stroke-width="4"/>
+</g>
+<g transform="translate(128 144)">
+ <ellipse cx="64" cy="127" rx="42" ry="7" fill="#233a4b" opacity=".3"/>
+ <path d="M25 121 37 78 54 92 66 34 83 86 100 69 110 121Z" fill="url(#crystal)" stroke="#3b7c9f" stroke-width="3"/>
+ <path d="M66 34 66 117M37 78 48 116M83 86 78 117" stroke="#f3ffff" stroke-width="4" opacity=".8"/>
+ <path d="M66 34 54 92 66 83 83 86" fill="#e9ffff" opacity=".55"/>
+</g>
+<g transform="translate(256 144)">
+ <ellipse cx="64" cy="127" rx="45" ry="7" fill="#233a4b" opacity=".3"/>
+ <path d="M17 120 29 92 48 80 63 87 78 67 98 83 111 120Z" fill="url(#snow)" stroke="#597d92" stroke-width="4"/>
+ <path d="M28 94 48 101 63 93 79 82 99 93" fill="none" stroke="#f8ffff" stroke-width="5"/>
+ <path d="M48 80 56 95M78 67 82 89" stroke="#e9fbff" stroke-width="4"/>
+</g>
+<g transform="translate(384 144)">
+ <ellipse cx="64" cy="127" rx="42" ry="6" fill="#233a4b" opacity=".3"/>
+ <path d="M18 119Q34 90 48 105Q63 76 78 101Q94 88 110 119Z" fill="#9bc5d6" stroke="#547c90" stroke-width="3"/>
+ <path d="M29 111 46 98 60 108 78 91 99 111" fill="none" stroke="#f6ffff" stroke-width="5"/>
+</g>
+<!-- Dark forest: dark pine, dead tree, mushrooms, thorn bush -->
+<g transform="translate(512 144)">
+ <ellipse cx="64" cy="127" rx="42" ry="7" fill="#142322" opacity=".4"/>
+ <path d="M60 125V47H69V125Z" fill="#493b30"/>
+ <path d="M64 12 35 59H49L25 89H50L33 114H96L78 89H103L80 59H93Z" fill="url(#darkleaf)" stroke="#203b34" stroke-width="3"/>
+ <path d="M43 69 64 56 84 69M39 96 64 81 89 96" fill="none" stroke="#6b8b5a" stroke-width="4" opacity=".6"/>
+</g>
+<g transform="translate(640 144)">
+ <ellipse cx="64" cy="127" rx="40" ry="7" fill="#142322" opacity=".4"/>
+ <path d="M59 124 62 72 44 48M62 84 86 57M61 101 39 83M62 71 73 35" fill="none" stroke="#5d4b37" stroke-width="8" stroke-linecap="round"/>
+ <path d="M44 48 31 40M44 48 49 32M86 57 99 43M86 57 82 39M73 35 67 20M39 83 25 78" stroke="#7c6546" stroke-width="5" stroke-linecap="round"/>
+ <path d="M55 124H72" stroke="#a38a5d" stroke-width="4"/>
+</g>
+<g transform="translate(768 144)">
+ <ellipse cx="64" cy="127" rx="42" ry="6" fill="#142322" opacity=".35"/>
+ <path d="M64 122V78M40 122V98M88 122V96" stroke="#637b48" stroke-width="4"/>
+ <path d="M43 99Q28 76 45 69Q61 76 54 99ZM66 79Q55 55 72 47Q89 57 81 80ZM84 97Q74 76 91 69Q106 78 99 99Z" fill="#a34f49" stroke="#593438" stroke-width="3"/>
+ <path d="M39 76Q46 69 52 78M67 57Q74 50 80 59M86 78Q93 70 98 80" fill="none" stroke="#f0c4a0" stroke-width="3"/>
+</g>
+<g transform="translate(896 144)">
+ <ellipse cx="64" cy="127" rx="44" ry="7" fill="#142322" opacity=".4"/>
+ <path d="M18 119 37 93 50 102 65 74 78 97 94 85 111 119Z" fill="url(#darkleaf)" stroke="#203b34" stroke-width="4"/>
+ <path d="M29 110 46 91 57 105 72 84 87 108 101 98" fill="none" stroke="#9aab70" stroke-width="3"/>
+ <path d="M38 96 28 79M52 101 50 76M78 97 91 73M93 100 108 84" stroke="#b2a57a" stroke-width="4" stroke-linecap="round"/>
+</g>
+<!-- last row deliberately empty for future biome additions -->
+</svg>

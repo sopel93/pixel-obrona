@@ -33,6 +33,14 @@ const ART_REGIONS := {
 	"castle": Rect2(512, 144, 128, 144)
 }
 
+const ENVIRONMENT_ATLAS := preload("res://assets/art/environment_atlas.svg")
+const ENVIRONMENT_REGIONS := [
+	[Rect2(0,0,128,144),Rect2(128,0,128,144),Rect2(256,0,128,144),Rect2(384,0,128,144)],
+	[Rect2(512,0,128,144),Rect2(640,0,128,144),Rect2(768,0,128,144),Rect2(896,0,128,144)],
+	[Rect2(0,144,128,144),Rect2(128,144,128,144),Rect2(256,144,128,144),Rect2(384,144,128,144)],
+	[Rect2(512,144,128,144),Rect2(640,144,128,144),Rect2(768,144,128,144),Rect2(896,144,128,144)]
+]
+
 var map_index := 0
 var gold := 120
 var lives := 20
@@ -104,17 +112,22 @@ func _draw() -> void:
 	for enemy in enemies:
 		_draw_enemy(enemy, size)
 	for projectile in projectiles:
-		draw_circle(projectile.position, projectile.radius, projectile.color)
-	for effect in effects:
-		var alpha: float = clampf(effect.life / effect.max_life, 0.0, 1.0)
-		draw_arc(effect.position, effect.radius * (1.0 + (1.0-alpha)*0.4), 0, TAU, 28, Color(effect.color, alpha), 3.0)
-	if not selected_tower.is_empty():
-		var p := get_global_mouse_position()
-		draw_circle(p, selected_tower.range, Color(0.5,0.9,0.65,0.07))
-		draw_arc(p, selected_tower.range, 0, TAU, 64, Color(0.7,1.0,0.75,0.65), 2.0)
-
-func _draw_environment(size: Vector2) -> void:
+		draw_circle(projectilefunc _draw_environment(size: Vector2) -> void:
 	var rng := RandomNumberGenerator.new()
+	rng.seed = 82731 + map_index * 913
+	var drawn := 0
+	for attempt in range(64):
+		if drawn >= 34:
+			break
+		var p := Vector2(rng.randf_range(38.0, size.x - 38.0), rng.randf_range(92.0, size.y - 112.0))
+		if _is_near_path(p, size, 92.0):
+			continue
+		var region: Rect2 = ENVIRONMENT_REGIONS[map_index][rng.randi_range(0, 3)]
+		var width := rng.randf_range(42.0, 76.0)
+		var height := rng.randf_range(48.0, 88.0)
+		draw_texture_rect_region(ENVIRONMENT_ATLAS, Rect2(p - Vector2(width * 0.5, height * 0.5), Vector2(width, height)), region)
+		drawn += 1
+ndomNumberGenerator.new()
 	rng.seed = 82731 + map_index * 913
 	for i in range(110):
 		var p := Vector2(rng.randf_range(0,size.x), rng.randf_range(0,size.y))
