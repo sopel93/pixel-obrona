@@ -18,6 +18,7 @@ on:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -27,12 +28,12 @@ jobs:
           version: 4.4.1
           use-dotnet: false
       - name: Import and parse project
-        run: godot --headless --editor --path . --quit
+        run: timeout 60s godot --headless --editor --path . --quit
       - name: Launch main scene headlessly
-        run: godot --headless --path . --quit-after 3
+        run: timeout 30s godot --headless --path . --quit-after 3
       - name: Run enemy behavior regression tests
-        run: godot --headless --path . --script res://tests/test_enemy_behaviors.gd
+        run: timeout 60s godot --headless --path . --script res://tests/test_enemy_behaviors.gd
       - name: Run tower action panel regression tests
-        run: godot --headless --path . --script res://tests/test_tower_panel.gd
+        run: timeout 60s godot --headless --path . --script res://tests/test_tower_panel.gd
       - name: Run fantasy art atlas regression tests
-        run: godot --headless --path . --script res://tests/test_art_assets.gd
+        run: timeout 60s godot --headless --path . --script res://tests/test_art_assets.gd
