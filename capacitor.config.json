@@ -1,0 +1,9 @@
+{
+  "appId": "pl.sopel93.pixelobrona",
+  "appName": "Pixel Obrona",
+  "webDir": "www",
+  "backgroundColor": "#14201f",
+  "android": {
+    "allowMixedContent": false
+  }
+}
