@@ -40,6 +40,11 @@ var map_label: Label
 var end_panel: PanelContainer
 var end_label: Label
 var end_button: Button
+var tower_action_panel: PanelContainer
+var tower_info_label: Label
+var upgrade_button: Button
+var sell_button: Button
+var selected_tower_index: int = -1
 var tower_buttons: Array[Button] = []
 var _cached_path_size := Vector2.ZERO
 var _cached_path_map := -1
@@ -245,6 +250,25 @@ func _build_hud() -> void:
 	end_button.pressed.connect(_on_end_button)
 	end_content.add_child(end_button)
 
+	tower_action_panel = PanelContainer.new()
+	tower_action_panel.visible = false
+	tower_action_panel.custom_minimum_size = Vector2(236, 150)
+	tower_action_panel.add_theme_stylebox_override("panel", _glass_style())
+	root.add_child(tower_action_panel)
+	var tower_actions := VBoxContainer.new()
+	tower_actions.add_theme_constant_override("separation", 7)
+	tower_action_panel.add_child(tower_actions)
+	tower_info_label = Label.new()
+	tower_info_label.add_theme_font_size_override("font_size", 15)
+	tower_info_label.add_theme_color_override("font_color", Color("#fff3d6"))
+	tower_actions.add_child(tower_info_label)
+	upgrade_button = _make_float_button("ULEPSZ", Vector2(210, 42))
+	upgrade_button.pressed.connect(_on_upgrade_selected_tower)
+	tower_actions.add_child(upgrade_button)
+	sell_button = _make_float_button("SPRZEDAJ", Vector2(210, 42))
+	sell_button.pressed.connect(_on_sell_selected_tower)
+	tower_actions.add_child(sell_button)
+
 func _glass_style() -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.08,0.12,0.09,0.66)
@@ -288,6 +312,8 @@ func _layout_hud() -> void:
 	hint_label.position = Vector2(20,size.y-112)
 	if end_panel:
 		end_panel.position = (size - end_panel.size) * 0.5
+	if tower_action_panel and tower_action_panel.visible:
+		_position_tower_action_panel()
 
 func _update_status() -> void:
 	if status_label:
@@ -301,13 +327,14 @@ func _select_tower(data: Dictionary) -> void:
 	if game_over or paused:
 		return
 	selected_tower = data
+	_hide_tower_action_panel()
 	hint_label.text = "Wybrano %s — dotknij wolnego miejsca poza drogą" % data.label
 	for i in range(tower_buttons.size()):
 		tower_buttons[i].modulate = Color("#f1d48b") if TOWER_TYPES[i].id == data.id else Color.WHITE
 	queue_redraw()
 
 func _unhandled_input(event: InputEvent) -> void:
-	if selected_tower.is_empty() or paused or game_over:
+	if paused or game_over:
 		return
 	var point := Vector2.ZERO
 	var pressed := false
@@ -320,17 +347,21 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not pressed:
 		return
 	var size := get_viewport_rect().size
-	if point.y < 76 or point.y > size.y-120:
+	if point.y < 76 or point.y > size.y-120 or point.x > size.x*0.88:
 		return
-	if point.x > size.x*0.88:
+	for i in range(placed_towers.size()-1, -1, -1):
+		if point.distance_to(placed_towers[i].position) < 48.0:
+			if selected_tower.is_empty():
+				_show_tower_action_panel(i)
+			else:
+				hint_label.text = "Najpierw zakończ wybór wieży do budowy."
+			return
+	if selected_tower.is_empty():
+		_hide_tower_action_panel()
 		return
 	if _is_near_path(point,size,62.0):
 		hint_label.text = "Nie można budować na drodze."
 		return
-	for tower in placed_towers:
-		if point.distance_to(tower.position) < 54:
-			hint_label.text = "To miejsce jest zajęte."
-			return
 	if gold < selected_tower.cost:
 		hint_label.text = "Za mało złota."
 		return
@@ -338,11 +369,68 @@ func _unhandled_input(event: InputEvent) -> void:
 	placed_towers.append({"position":point,"color":selected_tower.color,"id":selected_tower.id,"range":selected_tower.range,"damage":selected_tower.damage,"cooldown":selected_tower.cooldown,"timer":0.2,"level":1,"invested":selected_tower.cost})
 	hint_label.text = "%s postawiony." % selected_tower.label
 	selected_tower = {}
+	_hide_tower_action_panel()
 	for button in tower_buttons:
 		button.modulate = Color.WHITE
 	_update_status()
 	queue_redraw()
 
+func _show_tower_action_panel(index: int) -> void:
+	if index < 0 or index >= placed_towers.size():
+		return
+	selected_tower_index = index
+	tower_action_panel.visible = true
+	_refresh_tower_action_panel()
+	_position_tower_action_panel()
+	queue_redraw()
+
+func _hide_tower_action_panel() -> void:
+	selected_tower_index = -1
+	if tower_action_panel:
+		tower_action_panel.visible = false
+	queue_redraw()
+
+func _position_tower_action_panel() -> void:
+	if selected_tower_index < 0 or selected_tower_index >= placed_towers.size():
+		tower_action_panel.visible = false
+		return
+	var size := get_viewport_rect().size
+	tower_action_panel.reset_size()
+	var panel_size := tower_action_panel.get_combined_minimum_size()
+	var tower_pos: Vector2 = placed_towers[selected_tower_index].position
+	var x := clampf(tower_pos.x - panel_size.x * 0.5, 12.0, size.x - panel_size.x - 12.0)
+	var y := tower_pos.y - panel_size.y - 34.0
+	if y < 88.0:
+		y = tower_pos.y + 38.0
+	y = clampf(y, 84.0, size.y - panel_size.y - 92.0)
+	tower_action_panel.position = Vector2(x, y)
+
+func _refresh_tower_action_panel() -> void:
+	if selected_tower_index < 0 or selected_tower_index >= placed_towers.size():
+		_hide_tower_action_panel()
+		return
+	var tower: Dictionary = placed_towers[selected_tower_index]
+	var level := int(tower.get("level", 1))
+	var upgrade_cost := 35 if level == 1 else 55
+	var title := str(tower.get("id", "wieża")).to_upper()
+	tower_info_label.text = "%s  •  POZIOM %d/3\nObrażenia: %.1f  |  Zasięg: %.0f\nKoszt ulepszenia: %d zł" % [title, level, float(tower.get("damage", 0.0)), float(tower.get("range", 0.0)), upgrade_cost]
+	upgrade_button.disabled = level >= 3 or gold < upgrade_cost
+	upgrade_button.text = "MAKSYMALNY POZIOM" if level >= 3 else "ULEPSZ • %d zł" % upgrade_cost
+	var invested := int(tower.get("invested", 0))
+	sell_button.text = "SPRZEDAJ • %d zł" % roundi(invested * 0.70)
+
+func _on_upgrade_selected_tower() -> void:
+	if _upgrade_tower_at(selected_tower_index):
+		_refresh_tower_action_panel()
+		_position_tower_action_panel()
+		hint_label.text = "Wieża ulepszona."
+	else:
+		_refresh_tower_action_panel()
+
+func _on_sell_selected_tower() -> void:
+	var refund := _sell_tower_at(selected_tower_index)
+	_hide_tower_action_panel()
+	hint_label.text = "Sprzedano wieżę. Zwrot: %d zł." % refund
 func _upgrade_tower_at(index: int) -> bool:
 	if index < 0 or index >= placed_towers.size():
 		return false
@@ -361,6 +449,8 @@ func _upgrade_tower_at(index: int) -> bool:
 	tower["invested"] = int(tower.get("invested", 0)) + upgrade_cost
 	placed_towers[index] = tower
 	_update_status()
+	if selected_tower_index == index and tower_action_panel and tower_action_panel.visible:
+		_refresh_tower_action_panel()
 	queue_redraw()
 	return true
 
@@ -371,6 +461,10 @@ func _sell_tower_at(index: int) -> int:
 	var invested: int = int(tower.get("invested", 0))
 	var refund: int = roundi(invested * 0.70)
 	placed_towers.remove_at(index)
+	if selected_tower_index == index:
+		_hide_tower_action_panel()
+	elif selected_tower_index > index:
+		selected_tower_index -= 1
 	gold += refund
 	_update_status()
 	queue_redraw()
@@ -632,6 +726,7 @@ func _reset_level() -> void:
 	lives = 20
 	wave = 0
 	placed_towers.clear()
+	_hide_tower_action_panel()
 	enemies.clear()
 	projectiles.clear()
 	effects.clear()
