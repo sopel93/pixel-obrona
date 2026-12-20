@@ -1,10 +1,11 @@
 # Godot regression tests
 
-The workflow validates the project import and main-scene headless startup before running independent regression scripts.
+The pull-request workflow performs one validation sequence for the active PR. It imports/parses the project and starts the main scene headlessly before running three independent regression scripts.
 
-- `test_enemy_behaviors.gd`: blob split and healer support.
-- `test_tower_interactions.gd`: upgrade cost/power, level cap, invalid indexes and sale refund. Runs synchronously from SceneTree initialization.
-- `test_tower_panel.gd`: contextual panel visibility, layout, upgrade and sale.
-- `test_art_assets.gd`: import dimensions and bounds of character/tower and biome SVG atlases.
+- `test_enemy_behaviors.gd`: blob split into two mini enemies and healer support (range and maximum-health boundaries).
+- `test_tower_panel.gd`: contextual panel state and layout, localized tower name, upgrade cost, level cap, insufficient gold, invalid indexes and sale.
+- `test_art_assets.gd`: imports both SVG atlases, checks dimensions and sprite-region bounds, and verifies runtime sprite aspect ratio.
 
-All test scripts run through Godot 4.4.1 in headless mode. CI is not a substitute for checking visuals and touch behavior on a physical Android device.
+The former standalone `test_tower_interactions.gd` was removed because it duplicated tower-panel coverage and its headless runner did not terminate reliably. Its useful assertions are retained in `test_tower_panel.gd`.
+
+All scripts run with Godot 4.4.1 in headless mode. CI does not replace visual, touch-control or gameplay checks on a physical Android device.
