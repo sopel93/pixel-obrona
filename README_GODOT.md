@@ -41,3 +41,16 @@ GitHub Actions potwierdził: import i parsowanie projektu PASS, uruchomienie sce
 3. Finalne zasoby graficzne map, wież, przeciwników i bossów.
 4. Animacje, VFX, dźwięk i optymalizacja.
 5. Testy urządzeniowe i produkcyjne podpisanie APK.
+
+
+## Ręcznie opracowana oprawa fantasy 2D — pierwszy zestaw
+
+- Oryginalny atlas SVG 1024×432 px z 13 niezależnymi polami 128×144 px.
+- Wieże: Łucznik, Armata, Mróz i Piorun.
+- Przeciwnicy: slime, bat, orc, knight, blob, healer, boss i mini.
+- Cel mapy: ilustracja zamku.
+- Grafiki są przezroczyste, mają wspólną paletę i są rysowane z atlasu bez zmiany mechaniki, obrażeń, zasięgów ani kolizji.
+- Rejestr assetów: `assets/art/asset-register.csv`; zasady stylu: `assets/art/ART_BIBLE.md`.
+- Test importu i regionów: `tests/test_art_assets.gd`.
+
+Tym etapem zastępowane są techniczne koła i proste figury postaciami oraz wieżami. Tła map, dekoracje środowiska, animacje klatkowe i eksport Androida pozostają kolejnymi etapami.

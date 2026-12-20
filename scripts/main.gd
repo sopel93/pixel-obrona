@@ -16,6 +16,23 @@ const MAPS := [
 	{"name":"Ciemny Las","ground":Color("#344b36"),"path":Color("#756044"),"points":[Vector2(-0.02,0.43),Vector2(0.17,0.43),Vector2(0.29,0.65),Vector2(0.48,0.65),Vector2(0.62,0.36),Vector2(0.82,0.36),Vector2(0.91,0.58)]}
 ]
 
+const FANTASY_ATLAS := preload("res://assets/art/fantasy_atlas.svg")
+const ART_REGIONS := {
+	"archer": Rect2(0, 0, 128, 144),
+	"cannon": Rect2(128, 0, 128, 144),
+	"frost": Rect2(256, 0, 128, 144),
+	"bolt": Rect2(384, 0, 128, 144),
+	"slime": Rect2(512, 0, 128, 144),
+	"bat": Rect2(640, 0, 128, 144),
+	"orc": Rect2(768, 0, 128, 144),
+	"knight": Rect2(896, 0, 128, 144),
+	"blob": Rect2(0, 144, 128, 144),
+	"healer": Rect2(128, 144, 128, 144),
+	"boss": Rect2(256, 144, 128, 144),
+	"mini": Rect2(384, 144, 128, 144),
+	"castle": Rect2(512, 144, 128, 144)
+}
+
 var map_index := 0
 var gold := 120
 var lives := 20
@@ -83,7 +100,7 @@ func _draw() -> void:
 	draw_polyline(points, Color(1,0.91,0.72,0.36), 3.0, true)
 	_draw_goal(size)
 	for tower in placed_towers:
-		_draw_tower(tower.position, tower.color, tower.level)
+		_draw_tower(tower.position, tower.color, tower.level, str(tower.get("id", "archer")))
 	for enemy in enemies:
 		_draw_enemy(enemy, size)
 	for projectile in projectiles:
@@ -116,37 +133,32 @@ func _world_path(size: Vector2) -> PackedVector2Array:
 
 func _draw_goal(size: Vector2) -> void:
 	var path_points := _world_path(size)
-	var p: Vector2 = path_points[path_points.size()-1]
-	draw_circle(p, 48, Color("#354b37"))
-	draw_circle(p, 37, Color("#b4b9a4"))
-	draw_rect(Rect2(p+Vector2(-16,-20),Vector2(32,42)),Color("#586d7b"))
-	draw_polygon(PackedVector2Array([p+Vector2(-23,-19),p+Vector2(0,-43),p+Vector2(23,-19)]),PackedColorArray([Color("#9a5142"),Color("#9a5142"),Color("#9a5142")]))
+	var p: Vector2 = path_points[path_points.size() - 1]
+	draw_texture_rect_region(FANTASY_ATLAS, Rect2(p - Vector2(52, 74), Vector2(104, 124)), ART_REGIONS["castle"])
 
-func _draw_tower(p: Vector2, tint: Color, level: int) -> void:
-	draw_circle(p+Vector2(0,10),27,Color(0,0,0,0.24))
-	draw_circle(p,25,Color("#403a32"))
-	draw_circle(p,20,tint)
-	draw_circle(p+Vector2(-6,-7),6,Color(1,1,1,0.42))
+func _draw_tower(p: Vector2, tint: Color, level: int, tower_id: String) -> void:
+	draw_circle(p + Vector2(0, 25), 34, Color(0, 0, 0, 0.24))
+	var source: Rect2 = ART_REGIONS.get(tower_id, ART_REGIONS["archer"])
+	draw_texture_rect_region(FANTASY_ATLAS, Rect2(p - Vector2(36, 48), Vector2(72, 96)), source)
 	for i in range(level):
-		draw_circle(p+Vector2(-9+i*9,22),2.8,Color("#ffe08a"))
+		draw_circle(p + Vector2(-9 + i * 9, 43), 3.0, Color("#ffe08a"))
 
 func _draw_enemy(enemy: Dictionary, size: Vector2) -> void:
-	var p: Vector2 = _path_position(enemy.distance, size)
-	var radius: float = enemy.radius
-	draw_circle(p+Vector2(0,radius*0.55),radius*1.1,Color(0,0,0,0.22))
-	draw_circle(p,radius,enemy.color)
-	draw_circle(p+Vector2(-radius*0.3,-radius*0.25),radius*0.24,Color(1,0.86,0.75,0.8))
-	draw_circle(p+Vector2(radius*0.3,-radius*0.25),radius*0.24,Color(1,0.86,0.75,0.8))
-	var kind: String = enemy.get("kind", "")
+	var path_point: Vector2 = _path_position(enemy.distance, size)
+	var kind: String = str(enemy.get("kind", "slime"))
+	var radius: float = float(enemy.get("radius", 17.0))
+	var bob := sin(float(Time.get_ticks_msec()) * 0.006 + float(enemy.get("distance", 0.0)) * 0.025) * 1.8
+	var p := path_point + Vector2(0, bob)
+	var sprite_size := Vector2.ONE * (radius * (3.15 if kind == "boss" else 2.85))
+	draw_circle(path_point + Vector2(0, radius * 0.9), radius * 1.2, Color(0, 0, 0, 0.24))
+	var source: Rect2 = ART_REGIONS.get(kind, ART_REGIONS["slime"])
+	draw_texture_rect_region(FANTASY_ATLAS, Rect2(p - sprite_size * 0.5, sprite_size), source)
 	if kind == "healer":
-		draw_arc(p, radius + 7.0, 0.0, TAU, 28, Color("#f5d58a",0.72), 2.5)
-		draw_line(p + Vector2(-5,0), p + Vector2(5,0), Color("#fff0bd"), 3.0)
-		draw_line(p + Vector2(0,-5), p + Vector2(0,5), Color("#fff0bd"), 3.0)
-	elif kind == "blob":
-		draw_circle(p + Vector2(0,-radius*0.72), radius*0.16, Color("#c4e58c",0.85))
-	var bar := Rect2(p+Vector2(-radius,-radius-10),Vector2(radius*2,4))
-	draw_rect(bar,Color("#202020"))
-	draw_rect(Rect2(bar.position,Vector2(bar.size.x*maxf(enemy.hp/enemy.max_hp,0),bar.size.y)),Color("#d65c4e"))
+		draw_arc(p, radius + 9.0, 0.0, TAU, 28, Color("#f5d58a", 0.72), 2.5)
+	var bar_width := radius * 2.2
+	var bar := Rect2(p + Vector2(-bar_width * 0.5, -radius * 1.65), Vector2(bar_width, 5))
+	draw_rect(bar, Color("#202020"))
+	draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(float(enemy.hp) / maxf(float(enemy.max_hp), 1.0), 0.0, 1.0), bar.size.y)), Color("#d65c4e"))
 
 func _path_lengths(size: Vector2) -> Array[Dictionary]:
 	if _cached_path_map == map_index and _cached_path_size == size and not _cached_segments.is_empty():
