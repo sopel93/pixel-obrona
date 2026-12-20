@@ -2,7 +2,7 @@ name: Android APK
 
 on:
   push:
-    branches: [android-v8.2, feature/tower-stats-placement-preview]
+    branches: [android-v8.2, feature/tower-stats-placement-preview, feature/placement-confirmation-route-coverage]
   workflow_dispatch:
 
 permissions:
