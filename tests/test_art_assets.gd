@@ -18,9 +18,9 @@ func _test_runtime_sprite_proportions() -> void:
 	_check(main_script != null, "main game script should load for sprite sizing checks")
 	if main_script == null:
 		return
-	var game: Node2D = main_script.new()
+	var game: Object = main_script.new()
 	for height in [48.0, 96.0, 124.0]:
-		var sprite_size: Vector2 = game._atlas_sprite_size(height)
+		var sprite_size: Vector2 = game.call("_atlas_sprite_size", height)
 		_check(is_equal_approx(sprite_size.y, height), "sprite height should remain unchanged")
 		_check(absf(sprite_size.x / sprite_size.y - (128.0 / 144.0)) < 0.0001, "sprite should preserve atlas aspect ratio at height %s" % height)
 	game.free()
