@@ -3,9 +3,6 @@ extends SceneTree
 var failures: int = 0
 
 func _initialize() -> void:
-	call_deferred("_run_tests")
-
-func _run_tests() -> void:
 	var game_script: GDScript = load("res://scripts/main.gd")
 	if game_script == null:
 		push_error("FAIL: main.gd could not be loaded")
