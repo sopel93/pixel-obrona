@@ -3,12 +3,16 @@ extends SceneTree
 var failures: int = 0
 
 func _initialize() -> void:
-	var game_script: GDScript = load("res://scripts/main.gd")
-	if game_script == null:
-		push_error("FAIL: main.gd could not be loaded")
+	call_deferred("_run_tests")
+
+func _run_tests() -> void:
+	var packed: PackedScene = load("res://scenes/main.tscn")
+	if packed == null:
+		push_error("FAIL: main scene could not be loaded")
 		quit(1)
 		return
-	var game: Node2D = game_script.new()
+	var game: Node2D = packed.instantiate()
+	root.add_child(game)
 	game.gold = 200
 	game.placed_towers.assign([_tower("archer", Vector2(300, 300))])
 	_test_upgrade_increases_power_and_spends_gold(game)
@@ -16,7 +20,7 @@ func _initialize() -> void:
 	_test_insufficient_gold_does_not_upgrade(game)
 	_test_invalid_indexes_are_safe(game)
 	_test_sell_removes_tower_and_refunds_investment(game)
-	game.free()
+	game.queue_free()
 	if failures > 0:
 		push_error("Tower interaction tests failed: %d" % failures)
 		quit(1)
