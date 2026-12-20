@@ -13,7 +13,7 @@ func _run_tests() -> void:
 		return
 	var game: Node2D = game_script.new()
 	game.gold = 200
-	game.placed_towers = [_tower("archer", Vector2(300, 300))]
+	game.placed_towers.assign([_tower("archer", Vector2(300, 300))])
 	_test_upgrade_increases_power_and_spends_gold(game)
 	_test_upgrade_limit_is_enforced(game)
 	_test_insufficient_gold_does_not_upgrade(game)
