@@ -2,7 +2,7 @@ name: Browser gameplay tests
 
 on:
   push:
-    branches: [feature/hd2d-scale-animation-fix]
+    branches: [feature/hd2d-scale-animation-fix, feature/hd2d-vignette-fix]
   pull_request:
     branches: [feature/hd2d-visual-overhaul]
   workflow_dispatch:
