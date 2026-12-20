@@ -336,7 +336,7 @@ func _is_near_path(point: Vector2, size: Vector2, margin: float) -> bool:
 	return false
 
 func _start_wave() -> void:
-	if wave_running or game_over or paused:
+	if wave_running or game_over or paused or wave >= _wave_limit():
 		return
 	wave += 1
 	spawn_queue.clear()
@@ -410,7 +410,7 @@ func _update_enemies(delta: float) -> void:
 			if lives <= 0:
 				lives = 0
 				game_over = true
-				hint_label.text = "Koniec gry — rozpocznij ponownie."
+				_show_end(false)
 			_update_status()
 		else:
 			enemies[i] = enemy
@@ -470,6 +470,9 @@ func _check_wave_end() -> void:
 		gold += bonus
 		hint_label.text = "Fala odparta! Bonus: %d zł" % bonus
 		_update_status()
+		if wave >= _wave_limit():
+			game_over = true
+			_show_end(true)
 
 func _wave_limit() -> int:
 	return 8 + map_index * 2
@@ -509,6 +512,7 @@ func _reset_level() -> void:
 	spawn_queue.clear()
 	wave_running = false
 	game_over = false
+	end_panel.visible = false
 	selected_tower = {}
 	_update_status()
 	hint_label.text = "Mapa: %s. Wybierz wieżę i rozpocznij falę." % MAPS[map_index].name
