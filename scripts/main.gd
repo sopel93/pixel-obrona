@@ -37,6 +37,9 @@ var hint_label: Label
 var wave_button: Button
 var pause_button: Button
 var map_label: Label
+var end_panel: PanelContainer
+var end_label: Label
+var end_button: Button
 var tower_buttons: Array[Button] = []
 
 func _ready() -> void:
@@ -205,6 +208,25 @@ func _build_hud() -> void:
 	hint_label.add_theme_constant_override("shadow_offset_y",2)
 	root.add_child(hint_label)
 
+	end_panel = PanelContainer.new()
+	end_panel.visible = false
+	end_panel.custom_minimum_size = Vector2(360,190)
+	end_panel.add_theme_stylebox_override("panel",_glass_style())
+	end_panel.set_anchors_preset(Control.PRESET_CENTER)
+	end_panel.position = Vector2(-180,-95)
+	root.add_child(end_panel)
+	var end_content := VBoxContainer.new()
+	end_content.add_theme_constant_override("separation",14)
+	end_panel.add_child(end_content)
+	end_label = Label.new()
+	end_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	end_label.add_theme_font_size_override("font_size",24)
+	end_label.add_theme_color_override("font_color",Color("#fff0c8"))
+	end_content.add_child(end_label)
+	end_button = _make_float_button("ZAGRAJ PONOWNIE",Vector2(230,56))
+	end_button.pressed.connect(_on_end_button)
+	end_content.add_child(end_button)
+
 func _glass_style() -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.08,0.12,0.09,0.66)
@@ -246,10 +268,12 @@ func _layout_hud() -> void:
 	bottom.position = Vector2(0,size.y-78)
 	bottom.size = Vector2(size.x,66)
 	hint_label.position = Vector2(20,size.y-112)
+	if end_panel:
+		end_panel.position = (size - end_panel.size) * 0.5
 
 func _update_status() -> void:
 	if status_label:
-		status_label.text = "♥ %d     ◈ %d zł     FALA %d" % [lives,gold,wave]
+		status_label.text = "♥ %d     ◈ %d zł     FALA %d/%d" % [lives,gold,wave,_wave_limit()]
 	if map_label:
 		map_label.text = MAPS[map_index].name
 	if wave_button:
@@ -326,7 +350,7 @@ func _start_wave() -> void:
 		elif wave > 3 and i % 5 == 4:
 			kind = "knight"
 		spawn_queue.append(kind)
-	if wave == 8 + map_index * 2:
+	if wave == _wave_limit():
 		spawn_queue.append("boss")
 	spawn_timer = 0.0
 	wave_running = true
@@ -446,6 +470,23 @@ func _check_wave_end() -> void:
 		gold += bonus
 		hint_label.text = "Fala odparta! Bonus: %d zł" % bonus
 		_update_status()
+
+func _wave_limit() -> int:
+	return 8 + map_index * 2
+
+func _show_end(victory: bool) -> void:
+	end_label.text = "ZWYCIĘSTWO!" if victory else "KONIEC GRY"
+	end_button.text = "NASTĘPNA MAPA" if victory and map_index < MAPS.size()-1 else "ZAGRAJ PONOWNIE"
+	end_panel.visible = true
+	end_panel.size = Vector2(360,190)
+	end_panel.position = (get_viewport_rect().size-end_panel.size)*0.5
+	hint_label.text = "Udało się obronić krainę!" if victory else "Twoja baza została zdobyta."
+
+func _on_end_button() -> void:
+	end_panel.visible = false
+	if end_label.text == "ZWYCIĘSTWO!" and map_index < MAPS.size()-1:
+		map_index += 1
+	_reset_level()
 
 func _toggle_pause() -> void:
 	paused = not paused
