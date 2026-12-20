@@ -20,8 +20,9 @@ Ręcznie opracowane ilustracje fantasy 2D w formie oryginalnego atlasu SVG. Mala
 
 ## Specyfikacja
 - Atlas: 1024×432 px, komórki 128×144 px, przezroczyste tło.
-- Kotwica: środek dolnej części komórki; rozmiar docelowy wieży 72×96 px.
-- Wrogowie są skalowani względem obecnego promienia jednostki; pasek zdrowia pozostaje poza grafiką.
+- Kotwica: środek dolnej części komórki; rozmiar docelowy wieży około 85×96 px (zachowana proporcja źródła 128:144).
+- Wrogowie są skalowani względem obecnego promienia jednostki, zawsze z zachowaniem proporcji źródła 128:144; pasek zdrowia pozostaje poza grafiką.
+- Dekoracje środowiska, wieże, przeciwnicy i zamek korzystają ze wspólnej reguły skalowania według wysokości, bez rozciągania w poziomie.
 - HUD pozostaje półprzezroczystą nakładką na pełnoekranowej mapie.
 - Nie rozciągać sprite'ów nieproporcjonalnie; zachować proporcje.
 - Animacje klatkowe, dekoracje terenu i oświetlenie map będą dodawane osobno.
