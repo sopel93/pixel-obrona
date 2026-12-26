@@ -33,6 +33,27 @@ const ART_REGIONS := {
 	"castle": Rect2(512, 144, 128, 144)
 }
 
+const TARGET_MODES := ["pierwszy", "ostatni", "silny", "słaby"]
+const SPECIALIZATIONS := {
+	"archer": {"A": {"name": "Krytyk", "desc": "zasięg +, obrażenia x1.5, 25% szans na krytyk x2.5"}, "B": {"name": "Jad", "desc": "szybkość ataku +, trucizna 25% obrażeń/s przez 3 s"}},
+	"cannon": {"A": {"name": "Ogłusz", "desc": "większy splash, ogłuszenie 0.5 s"}, "B": {"name": "Podpal", "desc": "szybkość ataku +, podpalenie 30% obrażeń/s przez 3 s"}},
+	"frost": {"A": {"name": "Zamróź", "desc": "obrażenia x3, dłuższe spowolnienie, 20% szans na zamrożenie 1.2 s"}, "B": {"name": "Piętno", "desc": "zasięg +, obrażenia x2, oznaczenie +25% otrzymywanych obrażeń przez 4 s"}},
+	"bolt": {"A": {"name": "Szok", "desc": "łańcuch +3 cele, ogłuszenie 0.35 s"}, "B": {"name": "Zaraza", "desc": "obrażenia x1.8, trucizna 35% obrażeń/s przez 3 s"}}
+}
+const PERKS := [
+	{"id": "power", "name": "Moc", "desc": "obrażenia wszystkich wież +8%"},
+	{"id": "range", "name": "Zasięg", "desc": "zasięg wszystkich wież +6%"},
+	{"id": "rapid", "name": "Szybkostrzał", "desc": "wieże strzelają o 6% szybciej"},
+	{"id": "archers", "name": "Łucznicy", "desc": "łucznicy +18% obrażeń"},
+	{"id": "cannons", "name": "Armaty", "desc": "armaty +18% obrażeń"},
+	{"id": "frosts", "name": "Mrozy", "desc": "wieże mrozu +25% obrażeń"},
+	{"id": "bolts", "name": "Pioruny", "desc": "pioruny +18% obrażeń"},
+	{"id": "gold", "name": "Złoto", "desc": "+50 złota od razu"},
+	{"id": "heart", "name": "Serce", "desc": "+1 życie"}
+]
+const FREEZE_DURATION := 2.5
+const FREEZE_COOLDOWN := 45.0
+
 const ENVIRONMENT_ATLAS := preload("res://assets/art/environment_atlas.svg")
 const ENVIRONMENT_REGIONS := [
 	[Rect2(0,0,128,144),Rect2(128,0,128,144),Rect2(256,0,128,144),Rect2(384,0,128,144)],
@@ -56,7 +77,32 @@ var wave_running := false
 var paused := false
 var game_over := false
 var speed := 1.0
+var save_path := "user://pixel_obrona_save.cfg"
+var unlocked_maps := 1
+var best_wave := 0
+var muted := false
+var freeze_cooldown := 0.0
+var boss_escaped := false
+var perk_active := false
+var perk_choices: Array[Dictionary] = []
+var buff_damage := 1.0
+var buff_range := 1.0
+var buff_cooldown := 1.0
+var buff_tower: Dictionary = {}
+var audio_players: Array[AudioStreamPlayer] = []
+var _tone_cache: Dictionary = {}
 var hud: CanvasLayer
+var top_panel: PanelContainer
+var bottom_bar: HBoxContainer
+var map_button: Button
+var freeze_button: Button
+var speed_button: Button
+var mute_button: Button
+var targeting_button: Button
+var spec_a_button: Button
+var spec_b_button: Button
+var perk_panel: PanelContainer
+var perk_buttons: Array[Button] = []
 var status_label: Label
 var hint_label: Label
 var wave_button: Button
@@ -77,16 +123,29 @@ var _cached_segments: Array[Dictionary] = []
 var _cached_path_total := 0.0
 
 func _ready() -> void:
+	_load_progress()
+	if map_index >= unlocked_maps:
+		map_index = 0
+	_build_audio()
 	_build_hud()
-	_update_status()
+	_reset_level()
 	get_viewport().size_changed.connect(_layout_hud)
 	_layout_hud()
 	queue_redraw()
 
+func _exit_tree() -> void:
+	for player in audio_players:
+		player.stop()
+		player.stream = null
+		player.free()
+	audio_players.clear()
+	_tone_cache.clear()
+
 func _process(delta: float) -> void:
-	if paused or game_over:
+	if paused or game_over or perk_active:
 		return
 	var dt := minf(delta, 0.05) * speed
+	_update_abilities(dt)
 	_update_spawning(dt)
 	_update_enemies(dt)
 	_update_healer_support(dt)
@@ -95,6 +154,7 @@ func _process(delta: float) -> void:
 	_process_enemy_deaths()
 	_update_effects(dt)
 	_check_wave_end()
+	_update_status()
 	queue_redraw()
 
 func _draw() -> void:
@@ -116,10 +176,16 @@ func _draw() -> void:
 	for effect in effects:
 		var alpha: float = clampf(effect.life / effect.max_life, 0.0, 1.0)
 		draw_arc(effect.position, effect.radius * (1.0 + (1.0-alpha)*0.4), 0, TAU, 28, Color(effect.color, alpha), 3.0)
+	if selected_tower_index >= 0 and selected_tower_index < placed_towers.size():
+		var placed: Dictionary = placed_towers[selected_tower_index]
+		var placed_range: float = float(_tower_stats(placed).range)
+		draw_circle(placed.position, placed_range, Color(0.95,0.85,0.45,0.06))
+		draw_arc(placed.position, placed_range, 0, TAU, 64, Color(0.95,0.85,0.45,0.55), 2.0)
 	if not selected_tower.is_empty():
 		var p := get_global_mouse_position()
-		draw_circle(p, selected_tower.range, Color(0.5,0.9,0.65,0.07))
-		draw_arc(p, selected_tower.range, 0, TAU, 64, Color(0.7,1.0,0.75,0.65), 2.0)
+		var preview_range: float = float(selected_tower.range) * buff_range
+		draw_circle(p, preview_range, Color(0.5,0.9,0.65,0.07))
+		draw_arc(p, preview_range, 0, TAU, 64, Color(0.7,1.0,0.75,0.65), 2.0)
 
 
 func _atlas_sprite_size(height: float) -> Vector2:
@@ -188,10 +254,19 @@ func _draw_enemy(enemy: Dictionary, size: Vector2) -> void:
 	draw_texture_rect_region(FANTASY_ATLAS, Rect2(p - sprite_size * 0.5, sprite_size), source)
 	if kind == "healer":
 		draw_arc(p, radius + 9.0, 0.0, TAU, 28, Color("#f5d58a", 0.72), 2.5)
+	if float(enemy.get("stun_timer", 0.0)) > 0.0:
+		draw_arc(p, radius + 6.0, 0.0, TAU, 28, Color("#80e8ff", 0.9), 3.0)
+	if float(enemy.get("mark_timer", 0.0)) > 0.0:
+		draw_arc(p, radius + 12.0, 0.0, TAU, 28, Color("#c78bd8", 0.9), 3.0)
 	var bar_width := radius * 2.2
 	var bar := Rect2(p + Vector2(-bar_width * 0.5, -radius * 1.65), Vector2(bar_width, 5))
 	draw_rect(bar, Color("#202020"))
-	draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(float(enemy.hp) / maxf(float(enemy.max_hp), 1.0), 0.0, 1.0), bar.size.y)), Color("#d65c4e"))
+	var bar_color := Color("#d65c4e")
+	if float(enemy.get("poison_timer", 0.0)) > 0.0:
+		bar_color = Color("#f08a3c") if str(enemy.get("poison_kind", "")) == "burn" else Color("#7de35c")
+	elif float(enemy.get("stun_timer", 0.0)) > 0.0 or float(enemy.get("slow_timer", 0.0)) > 0.0:
+		bar_color = Color("#80e8ff")
+	draw_rect(Rect2(bar.position, Vector2(bar.size.x * clampf(float(enemy.hp) / maxf(float(enemy.max_hp), 1.0), 0.0, 1.0), bar.size.y)), bar_color)
 
 func _path_lengths(size: Vector2) -> Array[Dictionary]:
 	if _cached_path_map == map_index and _cached_path_size == size and not _cached_segments.is_empty():
@@ -224,6 +299,174 @@ func _path_total(size: Vector2) -> float:
 	_path_lengths(size)
 	return _cached_path_total
 
+func _load_progress() -> void:
+	unlocked_maps = 1
+	best_wave = 0
+	var config := ConfigFile.new()
+	if config.load(save_path) == OK:
+		unlocked_maps = clampi(int(config.get_value("progress", "unlocked_maps", 1)), 1, MAPS.size())
+		best_wave = maxi(0, int(config.get_value("progress", "best_wave", 0)))
+
+func _save_progress() -> void:
+	var config := ConfigFile.new()
+	config.set_value("progress", "unlocked_maps", unlocked_maps)
+	config.set_value("progress", "best_wave", best_wave)
+	config.save(save_path)
+
+func _unlock_next_map() -> void:
+	var unlocked_before := unlocked_maps
+	unlocked_maps = mini(MAPS.size(), maxi(unlocked_maps, map_index + 2))
+	if unlocked_maps != unlocked_before:
+		_save_progress()
+
+func _record_best_wave() -> void:
+	if wave > best_wave:
+		best_wave = wave
+		_save_progress()
+
+func _build_audio() -> void:
+	for i in range(8):
+		var player := AudioStreamPlayer.new()
+		player.bus = "Master"
+		add_child(player)
+		audio_players.append(player)
+
+func _tone_stream(frequency: float, duration: float) -> AudioStreamWAV:
+	var key := "%d_%.2f" % [int(frequency), duration]
+	if _tone_cache.has(key):
+		return _tone_cache[key]
+	var sample_rate := 22050
+	var frames := int(sample_rate * duration)
+	var data := PackedByteArray()
+	data.resize(frames)
+	for i in range(frames):
+		var t := float(i) / sample_rate
+		var envelope := 1.0 - float(i) / maxf(float(frames), 1.0)
+		var sample := signf(sin(TAU * frequency * t)) * 0.55 + sin(TAU * frequency * t) * 0.45
+		data[i] = int(clampf(128.0 + sample * envelope * 90.0, 0.0, 255.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_8_BITS
+	stream.mix_rate = sample_rate
+	stream.stereo = false
+	stream.data = data
+	_tone_cache[key] = stream
+	return stream
+
+func _play_tone(frequency: float, duration: float = 0.08, volume_db: float = -16.0) -> void:
+	# W trybie headless (CI/testy) dummy driver audio zostawia wiszące
+	# obiekty odtwarzania przy zamykaniu, więc tam nie gramy dźwięku.
+	if muted or DisplayServer.get_name() == "headless":
+		return
+	for player in audio_players:
+		if not player.playing:
+			player.stream = _tone_stream(frequency, duration)
+			player.volume_db = volume_db
+			player.play()
+			return
+
+func _toggle_mute() -> void:
+	muted = not muted
+	_update_status()
+	if not muted:
+		_play_tone(660.0, 0.08)
+
+func _cycle_speed() -> void:
+	speed = 2.0 if speed == 1.0 else 3.0 if speed == 2.0 else 1.0
+	_update_status()
+	_play_tone(600.0, 0.05, -20.0)
+
+func _update_abilities(delta: float) -> void:
+	freeze_cooldown = maxf(0.0, freeze_cooldown - delta)
+
+func _activate_freeze() -> bool:
+	if freeze_cooldown > 0.0 or not wave_running or paused or game_over or perk_active:
+		return false
+	for i in range(enemies.size()):
+		var enemy: Dictionary = enemies[i]
+		enemy["stun_timer"] = maxf(float(enemy.get("stun_timer", 0.0)), FREEZE_DURATION)
+		enemies[i] = enemy
+		effects.append({"position": _path_position(float(enemy.distance), get_viewport_rect().size), "life": 0.35, "max_life": 0.35, "radius": 24.0, "color": Color("#80e8ff")})
+	freeze_cooldown = FREEZE_COOLDOWN
+	hint_label.text = "Lód! Wrogowie zamrożeni na %.1f s." % FREEZE_DURATION
+	_play_tone(200.0, 0.3, -12.0)
+	_update_status()
+	queue_redraw()
+	return true
+
+func _tower_stats(tower: Dictionary) -> Dictionary:
+	var tower_id := str(tower.get("id", "archer"))
+	return {
+		"range": float(tower.get("range", 0.0)) * buff_range,
+		"damage": float(tower.get("damage", 0.0)) * buff_damage * float(buff_tower.get(tower_id, 1.0)),
+		"cooldown": float(tower.get("cooldown", 1.0)) * buff_cooldown,
+		"splash": 58.0 + float(tower.get("splash_bonus", 0.0)),
+		"chain_extra": 1 + int(tower.get("chain_bonus", 0)),
+		"slow_duration": float(tower.get("slow_duration", 1.8))
+	}
+
+func _reset_buffs() -> void:
+	buff_damage = 1.0
+	buff_range = 1.0
+	buff_cooldown = 1.0
+	buff_tower = {}
+
+func _apply_perk(perk_id: String) -> void:
+	match perk_id:
+		"power":
+			buff_damage *= 1.08
+		"range":
+			buff_range *= 1.06
+		"rapid":
+			buff_cooldown *= 0.94
+		"archers":
+			buff_tower["archer"] = float(buff_tower.get("archer", 1.0)) * 1.18
+		"cannons":
+			buff_tower["cannon"] = float(buff_tower.get("cannon", 1.0)) * 1.18
+		"frosts":
+			buff_tower["frost"] = float(buff_tower.get("frost", 1.0)) * 1.25
+		"bolts":
+			buff_tower["bolt"] = float(buff_tower.get("bolt", 1.0)) * 1.18
+		"gold":
+			gold += 50
+		"heart":
+			lives += 1
+	_update_status()
+
+func _offer_perks() -> void:
+	var pool: Array = PERKS.duplicate()
+	pool.shuffle()
+	perk_choices.clear()
+	for i in range(mini(3, pool.size())):
+		perk_choices.append(pool[i])
+	perk_active = true
+	for i in range(perk_buttons.size()):
+		if i < perk_choices.size():
+			perk_buttons[i].text = "%s\n%s" % [perk_choices[i].name, perk_choices[i].desc]
+			perk_buttons[i].visible = true
+		else:
+			perk_buttons[i].visible = false
+	if perk_panel:
+		perk_panel.visible = true
+		_layout_hud()
+	_play_tone(660.0, 0.12)
+
+func _choose_perk(index: int) -> bool:
+	if not perk_active or index < 0 or index >= perk_choices.size():
+		return false
+	var perk: Dictionary = perk_choices[index]
+	_apply_perk(str(perk.id))
+	perk_active = false
+	perk_choices.clear()
+	if perk_panel:
+		perk_panel.visible = false
+	hint_label.text = "Wzmocnienie: %s." % perk.name
+	_play_tone(760.0, 0.1)
+	_update_status()
+	if selected_tower_index >= 0:
+		_refresh_tower_action_panel()
+	queue_redraw()
+	return true
+
 func _build_hud() -> void:
 	hud = CanvasLayer.new()
 	add_child(hud)
@@ -232,7 +475,7 @@ func _build_hud() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_PASS
 	hud.add_child(root)
 
-	var top_panel := PanelContainer.new()
+	top_panel = PanelContainer.new()
 	top_panel.position = Vector2(18,14)
 	top_panel.add_theme_stylebox_override("panel",_glass_style())
 	root.add_child(top_panel)
@@ -247,15 +490,25 @@ func _build_hud() -> void:
 	pause_button = _make_float_button("Ⅱ",Vector2(54,48))
 	pause_button.pressed.connect(_toggle_pause)
 	root.add_child(pause_button)
-	var map_button := _make_float_button("MAPA",Vector2(90,44))
+	map_button = _make_float_button("MAPA",Vector2(90,44))
 	map_button.pressed.connect(_next_map)
 	root.add_child(map_button)
+	freeze_button = _make_float_button("LÓD",Vector2(90,44))
+	freeze_button.pressed.connect(_activate_freeze)
+	root.add_child(freeze_button)
+	speed_button = _make_float_button("x1",Vector2(58,44))
+	speed_button.pressed.connect(_cycle_speed)
+	root.add_child(speed_button)
+	mute_button = _make_float_button("DŹWIĘK",Vector2(96,44))
+	mute_button.pressed.connect(_toggle_mute)
+	root.add_child(mute_button)
 	map_label = Label.new()
 	map_label.add_theme_font_size_override("font_size",15)
 	map_label.add_theme_color_override("font_color",Color("#fff3d6"))
 	root.add_child(map_label)
 
-	var bottom := HBoxContainer.new()
+	bottom_bar = HBoxContainer.new()
+	var bottom := bottom_bar
 	bottom.add_theme_constant_override("separation",10)
 	bottom.alignment = BoxContainer.ALIGNMENT_CENTER
 	root.add_child(bottom)
@@ -297,7 +550,7 @@ func _build_hud() -> void:
 
 	tower_action_panel = PanelContainer.new()
 	tower_action_panel.visible = false
-	tower_action_panel.custom_minimum_size = Vector2(264, 184)
+	tower_action_panel.custom_minimum_size = Vector2(300, 0)
 	tower_action_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	tower_action_panel.add_theme_stylebox_override("panel", _glass_style())
 	root.add_child(tower_action_panel)
@@ -305,16 +558,47 @@ func _build_hud() -> void:
 	tower_actions.add_theme_constant_override("separation", 7)
 	tower_action_panel.add_child(tower_actions)
 	tower_info_label = Label.new()
+	tower_info_label.custom_minimum_size = Vector2(268, 0)
 	tower_info_label.add_theme_font_size_override("font_size", 14)
 	tower_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tower_info_label.add_theme_color_override("font_color", Color("#fff3d6"))
 	tower_actions.add_child(tower_info_label)
-	upgrade_button = _make_float_button("ULEPSZ", Vector2(232, 44))
+	targeting_button = _make_float_button("CEL: PIERWSZY", Vector2(268, 40))
+	targeting_button.pressed.connect(_on_cycle_targeting)
+	tower_actions.add_child(targeting_button)
+	upgrade_button = _make_float_button("ULEPSZ", Vector2(268, 44))
 	upgrade_button.pressed.connect(_on_upgrade_selected_tower)
 	tower_actions.add_child(upgrade_button)
-	sell_button = _make_float_button("SPRZEDAJ", Vector2(232, 44))
+	spec_a_button = _make_float_button("A", Vector2(268, 52))
+	spec_a_button.pressed.connect(_on_specialize.bind("A"))
+	tower_actions.add_child(spec_a_button)
+	spec_b_button = _make_float_button("B", Vector2(268, 52))
+	spec_b_button.pressed.connect(_on_specialize.bind("B"))
+	tower_actions.add_child(spec_b_button)
+	sell_button = _make_float_button("SPRZEDAJ", Vector2(268, 44))
 	sell_button.pressed.connect(_on_sell_selected_tower)
 	tower_actions.add_child(sell_button)
+
+	perk_panel = PanelContainer.new()
+	perk_panel.visible = false
+	perk_panel.custom_minimum_size = Vector2(420, 0)
+	perk_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	perk_panel.add_theme_stylebox_override("panel", _glass_style())
+	root.add_child(perk_panel)
+	var perk_content := VBoxContainer.new()
+	perk_content.add_theme_constant_override("separation", 10)
+	perk_panel.add_child(perk_content)
+	var perk_title := Label.new()
+	perk_title.text = "WYBIERZ WZMOCNIENIE WIEŻ"
+	perk_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	perk_title.add_theme_font_size_override("font_size", 20)
+	perk_title.add_theme_color_override("font_color", Color("#fff0c8"))
+	perk_content.add_child(perk_title)
+	for i in range(3):
+		var perk_button := _make_float_button("", Vector2(388, 72))
+		perk_button.pressed.connect(_choose_perk.bind(i))
+		perk_content.add_child(perk_button)
+		perk_buttons.append(perk_button)
 
 func _glass_style() -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
@@ -332,6 +616,7 @@ func _make_float_button(caption: String, button_size: Vector2) -> Button:
 	var button := Button.new()
 	button.text = caption
 	button.custom_minimum_size = button_size
+	button.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	button.add_theme_font_size_override("font_size",15)
 	button.add_theme_color_override("font_color",Color("#fff3d6"))
 	button.add_theme_stylebox_override("normal",_glass_style())
@@ -345,33 +630,53 @@ func _make_float_button(caption: String, button_size: Vector2) -> Button:
 func _layout_hud() -> void:
 	if hud == null:
 		return
-	var root: Control = hud.get_child(0)
 	var size := get_viewport_rect().size
-	var top_panel: PanelContainer = root.get_child(0)
 	top_panel.position = Vector2(16,12)
 	pause_button.position = Vector2(size.x-70,12)
-	var map_button: Button = root.get_child(2)
-	map_button.position = Vector2(size.x-174,14)
-	map_label.position = Vector2(size.x-290,25)
-	var bottom: HBoxContainer = root.get_child(4)
-	bottom.position = Vector2(0,size.y-78)
-	bottom.size = Vector2(size.x,66)
+	mute_button.position = Vector2(size.x-176,14)
+	speed_button.position = Vector2(size.x-244,14)
+	freeze_button.position = Vector2(size.x-344,14)
+	map_button.position = Vector2(size.x-444,14)
+	map_label.position = Vector2(maxf(440.0, size.x-600.0),25)
+	bottom_bar.position = Vector2(0,size.y-78)
+	bottom_bar.size = Vector2(size.x,66)
 	hint_label.position = Vector2(20,size.y-112)
 	if end_panel:
 		end_panel.position = (size - end_panel.size) * 0.5
+	if perk_panel:
+		perk_panel.reset_size()
+		perk_panel.position = (size - perk_panel.get_combined_minimum_size()) * 0.5
 	if tower_action_panel and tower_action_panel.visible:
 		_position_tower_action_panel()
 
+func _early_call_bonus() -> int:
+	return 6 + int(floor(float(wave) * 1.5))
+
 func _update_status() -> void:
 	if status_label:
-		status_label.text = "♥ %d     ◈ %d zł     FALA %d/%d" % [lives,gold,wave,_wave_limit()]
+		status_label.text = "♥ %d   ◈ %d zł   FALA %d/%d   REKORD %d" % [lives,gold,wave,_wave_limit(),best_wave]
 	if map_label:
-		map_label.text = MAPS[map_index].name
+		map_label.text = "%s (%d/%d)" % [MAPS[map_index].name, map_index + 1, unlocked_maps]
 	if wave_button:
-		wave_button.text = "FALA %d" % (wave+1) if not wave_running else "W TRAKCIE"
+		if not wave_running:
+			wave_button.text = "FALA %d" % (wave+1)
+			wave_button.disabled = game_over or wave >= _wave_limit()
+		elif spawn_queue.is_empty() and wave < _wave_limit():
+			wave_button.text = "WEZWIJ +%d" % _early_call_bonus()
+			wave_button.disabled = game_over
+		else:
+			wave_button.text = "W TRAKCIE"
+			wave_button.disabled = true
+	if freeze_button:
+		freeze_button.text = "LÓD %d" % int(ceil(freeze_cooldown)) if freeze_cooldown > 0.0 else "LÓD"
+		freeze_button.disabled = freeze_cooldown > 0.0 or not wave_running or game_over
+	if speed_button:
+		speed_button.text = "x%d" % int(speed)
+	if mute_button:
+		mute_button.text = "CISZA" if muted else "DŹWIĘK"
 
 func _select_tower(data: Dictionary) -> void:
-	if game_over or paused:
+	if game_over or paused or perk_active:
 		return
 	selected_tower = data
 	_hide_tower_action_panel()
@@ -381,7 +686,7 @@ func _select_tower(data: Dictionary) -> void:
 	queue_redraw()
 
 func _unhandled_input(event: InputEvent) -> void:
-	if paused or game_over:
+	if paused or game_over or perk_active:
 		return
 	var point := Vector2.ZERO
 	var pressed := false
@@ -399,7 +704,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	for i in range(placed_towers.size()-1, -1, -1):
 		if point.distance_to(placed_towers[i].position) < 48.0:
 			if selected_tower.is_empty():
-				_show_tower_action_panel(i)
+				if i == selected_tower_index and tower_action_panel.visible:
+					_cycle_target_mode(i)
+				else:
+					_show_tower_action_panel(i)
 			else:
 				hint_label.text = "Najpierw zakończ wybór wieży do budowy."
 			return
@@ -413,8 +721,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		hint_label.text = "Za mało złota."
 		return
 	gold -= selected_tower.cost
-	placed_towers.append({"position":point,"color":selected_tower.color,"id":selected_tower.id,"range":selected_tower.range,"damage":selected_tower.damage,"cooldown":selected_tower.cooldown,"timer":0.2,"level":1,"invested":selected_tower.cost})
+	placed_towers.append({"position":point,"color":selected_tower.color,"id":selected_tower.id,"range":selected_tower.range,"damage":selected_tower.damage,"cooldown":selected_tower.cooldown,"timer":0.2,"level":1,"invested":selected_tower.cost,"target_mode":0,"specialization":""})
 	hint_label.text = "%s postawiony." % selected_tower.label
+	_play_tone(440.0, 0.08)
 	selected_tower = {}
 	_hide_tower_action_panel()
 	for button in tower_buttons:
@@ -461,11 +770,31 @@ func _refresh_tower_action_panel() -> void:
 	var tower: Dictionary = placed_towers[selected_tower_index]
 	var level := int(tower.get("level", 1))
 	var upgrade_cost := 35 if level == 1 else 55
+	var tower_id := str(tower.get("id", "archer"))
 	var tower_names := {"archer":"ŁUCZNIK", "cannon":"ARMATA", "frost":"MRÓZ", "bolt":"PIORUN"}
-	var title: String = tower_names.get(str(tower.get("id", "")), "WIEŻA")
-	tower_info_label.text = "%s  •  POZIOM %d/3\nObrażenia: %.1f   |   Zasięg: %.0f\nKoszt ulepszenia: %d zł" % [title, level, float(tower.get("damage", 0.0)), float(tower.get("range", 0.0)), upgrade_cost]
-	upgrade_button.disabled = level >= 3 or gold < upgrade_cost
-	upgrade_button.text = "MAKSYMALNY POZIOM" if level >= 3 else "ULEPSZ • %d zł" % upgrade_cost
+	var title: String = tower_names.get(tower_id, "WIEŻA")
+	var specialization := str(tower.get("specialization", ""))
+	if specialization != "" and SPECIALIZATIONS.has(tower_id):
+		title += " • " + str(SPECIALIZATIONS[tower_id][specialization].name)
+	var stats := _tower_stats(tower)
+	var mode := int(tower.get("target_mode", 0)) % TARGET_MODES.size()
+	tower_info_label.text = "%s  •  POZIOM %d/3\nObrażenia: %.1f   |   Zasięg: %.0f\nCel: %s" % [title, level, float(stats.damage), float(stats.range), TARGET_MODES[mode]]
+	if targeting_button:
+		targeting_button.text = "CEL: %s" % TARGET_MODES[mode].to_upper()
+	if level == 2 and SPECIALIZATIONS.has(tower_id):
+		upgrade_button.visible = false
+		spec_a_button.visible = true
+		spec_b_button.visible = true
+		spec_a_button.text = "A: %s • %d zł\n%s" % [SPECIALIZATIONS[tower_id]["A"].name, upgrade_cost, SPECIALIZATIONS[tower_id]["A"].desc]
+		spec_b_button.text = "B: %s • %d zł\n%s" % [SPECIALIZATIONS[tower_id]["B"].name, upgrade_cost, SPECIALIZATIONS[tower_id]["B"].desc]
+		spec_a_button.disabled = gold < upgrade_cost
+		spec_b_button.disabled = gold < upgrade_cost
+	else:
+		upgrade_button.visible = true
+		spec_a_button.visible = false
+		spec_b_button.visible = false
+		upgrade_button.disabled = level >= 3 or gold < upgrade_cost
+		upgrade_button.text = "MAKSYMALNY POZIOM" if level >= 3 else "ULEPSZ • %d zł" % upgrade_cost
 	var invested := int(tower.get("invested", 0))
 	sell_button.text = "SPRZEDAJ • %d zł" % roundi(invested * 0.70)
 
@@ -477,16 +806,44 @@ func _on_upgrade_selected_tower() -> void:
 	else:
 		_refresh_tower_action_panel()
 
+func _on_specialize(branch: String) -> void:
+	if _upgrade_tower_at(selected_tower_index, branch):
+		_refresh_tower_action_panel()
+		_position_tower_action_panel()
+		var tower: Dictionary = placed_towers[selected_tower_index]
+		hint_label.text = "Specjalizacja: %s." % SPECIALIZATIONS[str(tower.id)][branch].name
+	else:
+		_refresh_tower_action_panel()
+
+func _cycle_target_mode(index: int) -> int:
+	if index < 0 or index >= placed_towers.size():
+		return 0
+	var tower: Dictionary = placed_towers[index]
+	tower["target_mode"] = (int(tower.get("target_mode", 0)) + 1) % TARGET_MODES.size()
+	placed_towers[index] = tower
+	if selected_tower_index == index and tower_action_panel and tower_action_panel.visible:
+		_refresh_tower_action_panel()
+	hint_label.text = "Tryb celowania: %s." % TARGET_MODES[int(tower.target_mode)]
+	_play_tone(600.0, 0.04, -20.0)
+	return int(tower.target_mode)
+
+func _on_cycle_targeting() -> void:
+	_cycle_target_mode(selected_tower_index)
+
 func _on_sell_selected_tower() -> void:
 	var refund := _sell_tower_at(selected_tower_index)
 	_hide_tower_action_panel()
 	hint_label.text = "Sprzedano wieżę. Zwrot: %d zł." % refund
-func _upgrade_tower_at(index: int) -> bool:
+	_play_tone(500.0, 0.07)
+
+func _upgrade_tower_at(index: int, specialization: String = "") -> bool:
 	if index < 0 or index >= placed_towers.size():
 		return false
 	var tower: Dictionary = placed_towers[index]
 	var level: int = int(tower.get("level", 1))
 	if level >= 3:
+		return false
+	if level == 2 and specialization != "A" and specialization != "B":
 		return false
 	var upgrade_cost: int = 35 if level == 1 else 55
 	if gold < upgrade_cost:
@@ -497,12 +854,43 @@ func _upgrade_tower_at(index: int) -> bool:
 	tower["range"] = float(tower.get("range", 0.0)) + 12.0
 	tower["cooldown"] = float(tower.get("cooldown", 1.0)) * 0.92
 	tower["invested"] = int(tower.get("invested", 0)) + upgrade_cost
+	if level == 2:
+		tower["specialization"] = specialization
+		_apply_specialization(tower, specialization)
 	placed_towers[index] = tower
+	_play_tone(660.0, 0.1)
 	_update_status()
 	if selected_tower_index == index and tower_action_panel and tower_action_panel.visible:
 		_refresh_tower_action_panel()
 	queue_redraw()
 	return true
+
+func _apply_specialization(tower: Dictionary, branch: String) -> void:
+	# Wartości przeliczone ze skali HTML (zasięgi ~40 px) na skalę Godota (~140 jedn.).
+	match str(tower.get("id", "")):
+		"archer":
+			if branch == "A":
+				tower["range"] = float(tower.range) + 28.0
+				tower["damage"] = float(tower.damage) * 1.5
+			else:
+				tower["cooldown"] = float(tower.cooldown) * 0.6
+		"cannon":
+			if branch == "A":
+				tower["splash_bonus"] = 35.0
+			else:
+				tower["cooldown"] = float(tower.cooldown) * 0.65
+		"frost":
+			if branch == "A":
+				tower["damage"] = float(tower.damage) * 3.0
+				tower["slow_duration"] = 3.3
+			else:
+				tower["range"] = float(tower.range) + 42.0
+				tower["damage"] = float(tower.damage) * 2.0
+		"bolt":
+			if branch == "A":
+				tower["chain_bonus"] = 3
+			else:
+				tower["damage"] = float(tower.damage) * 1.8
 
 func _sell_tower_at(index: int) -> int:
 	if index < 0 or index >= placed_towers.size():
@@ -531,10 +919,18 @@ func _is_near_path(point: Vector2, size: Vector2, margin: float) -> bool:
 	return false
 
 func _start_wave() -> void:
-	if wave_running or game_over or paused or wave >= _wave_limit():
+	if game_over or paused or perk_active or wave >= _wave_limit():
 		return
+	if wave_running and not spawn_queue.is_empty():
+		return
+	var early := wave_running
+	if early:
+		var bonus := _early_call_bonus()
+		gold += bonus
+		hint_label.text = "Wczesne wezwanie fali! Bonus: %d zł" % bonus
+		_play_tone(700.0, 0.1)
 	wave += 1
-	spawn_queue.clear()
+	_record_best_wave()
 	var count := 5 + wave * 2 + map_index
 	for i in range(count):
 		var kind := "slime"
@@ -553,7 +949,9 @@ func _start_wave() -> void:
 		spawn_queue.append("boss")
 	spawn_timer = 0.0
 	wave_running = true
-	hint_label.text = "Nadciąga fala %d!" % wave
+	if not early:
+		hint_label.text = "Nadciąga fala %d!" % wave
+		_play_tone(520.0, 0.09)
 	_update_status()
 
 func _update_spawning(delta: float) -> void:
@@ -605,28 +1003,68 @@ func _update_spawning(delta: float) -> void:
 			reward = 60
 			color = Color("#9b514b")
 			radius = 31.0
-	enemies.append({"kind":kind,"hp":hp,"max_hp":hp,"distance":0.0,"speed":move_speed,"slow_timer":0.0,"reward":reward,"color":color,"radius":radius})
+	enemies.append({"kind":kind,"hp":hp,"max_hp":hp,"distance":0.0,"speed":move_speed,"slow_timer":0.0,"stun_timer":0.0,"poison_timer":0.0,"poison_dps":0.0,"poison_kind":"","mark_timer":0.0,"reward":reward,"color":color,"radius":radius})
 	spawn_timer = 0.78 if kind != "orc" else 1.05
+	_update_status()
 
 func _update_enemies(delta: float) -> void:
 	var size := get_viewport_rect().size
 	var total := _path_total(size)
 	for i in range(enemies.size()-1,-1,-1):
 		var enemy: Dictionary = enemies[i]
-		enemy.slow_timer = maxf(enemy.get("slow_timer",0.0)-delta,0.0)
-		var speed_factor := 0.48 if enemy.slow_timer > 0.0 else 1.0
-		enemy.distance += enemy.speed * speed_factor * delta
-		if enemy.distance >= total:
+		enemy.slow_timer = maxf(float(enemy.get("slow_timer",0.0))-delta,0.0)
+		enemy["stun_timer"] = maxf(float(enemy.get("stun_timer",0.0))-delta,0.0)
+		enemy["mark_timer"] = maxf(float(enemy.get("mark_timer",0.0))-delta,0.0)
+		if float(enemy.get("poison_timer",0.0)) > 0.0:
+			enemy["poison_timer"] = maxf(float(enemy.poison_timer)-delta,0.0)
+			enemy.hp = float(enemy.hp) - float(enemy.get("poison_dps",0.0)) * delta
+		var speed_factor := 0.0 if float(enemy.stun_timer) > 0.0 else 0.48 if enemy.slow_timer > 0.0 else 1.0
+		if float(enemy.hp) > 0.0:
+			enemy.distance += enemy.speed * speed_factor * delta
+		if float(enemy.hp) > 0.0 and enemy.distance >= total:
 			enemies.remove_at(i)
-			lives -= 1 if enemy.kind != "boss" else 3
-			hint_label.text = "Przeciwnik przedarł się przez obronę!"
+			if enemy.kind == "boss":
+				boss_escaped = true
+				lives -= 3
+				hint_label.text = "Boss uciekł! Mapa nie jest ukończona."
+			else:
+				lives -= 1
+				hint_label.text = "Przeciwnik przedarł się przez obronę!"
+			_play_tone(90.0, 0.2, -10.0)
 			if lives <= 0:
 				lives = 0
 				game_over = true
+				_record_best_wave()
 				_show_end(false)
 			_update_status()
 		else:
 			enemies[i] = enemy
+
+func _is_better_target(candidate: Dictionary, current: Dictionary, mode: int) -> bool:
+	match mode:
+		1:
+			return float(candidate.distance) < float(current.distance)
+		2:
+			return float(candidate.hp) > float(current.hp)
+		3:
+			return float(candidate.hp) < float(current.hp)
+		_:
+			return float(candidate.distance) > float(current.distance)
+
+func _pick_target(tower: Dictionary, size: Vector2) -> int:
+	var stats := _tower_stats(tower)
+	var mode := int(tower.get("target_mode", 0)) % TARGET_MODES.size()
+	var target_index := -1
+	for j in range(enemies.size()):
+		var enemy: Dictionary = enemies[j]
+		if float(enemy.hp) <= 0.0:
+			continue
+		var p := _path_position(enemy.distance, size)
+		if p.distance_to(tower.position) > float(stats.range):
+			continue
+		if target_index < 0 or _is_better_target(enemy, enemies[target_index], mode):
+			target_index = j
+	return target_index
 
 func _update_towers(delta: float) -> void:
 	var size := get_viewport_rect().size
@@ -634,19 +1072,85 @@ func _update_towers(delta: float) -> void:
 		var tower: Dictionary = placed_towers[i]
 		tower.timer -= delta
 		if tower.timer <= 0:
-			var target_index := -1
-			var furthest := -1.0
-			for j in range(enemies.size()):
-				var enemy: Dictionary = enemies[j]
-				var p := _path_position(enemy.distance,size)
-				if p.distance_to(tower.position) <= tower.range and enemy.distance > furthest:
-					furthest = enemy.distance
-					target_index = j
+			var target_index := _pick_target(tower, size)
 			if target_index >= 0:
 				var target: Dictionary = enemies[target_index]
-				projectiles.append({"position":tower.position,"target":target,"speed":390.0,"damage":tower.damage,"color":tower.color,"radius":5.0,"tower_id":tower.id})
-				tower.timer = tower.cooldown
+				var stats := _tower_stats(tower)
+				projectiles.append({"position":tower.position,"target":target,"speed":390.0,"damage":float(stats.damage),"color":tower.color,"radius":5.0,"tower_id":tower.id,"specialization":str(tower.get("specialization","")),"splash":float(stats.splash),"chain_extra":int(stats.chain_extra),"slow_duration":float(stats.slow_duration)})
+				tower.timer = float(stats.cooldown)
+				var frequencies := {"archer": 700.0, "cannon": 130.0, "frost": 950.0, "bolt": 320.0}
+				_play_tone(float(frequencies.get(str(tower.id), 500.0)), 0.05, -24.0)
 		placed_towers[i] = tower
+
+func _damage_enemy(enemy: Dictionary, amount: float) -> float:
+	var dealt := amount * (1.25 if float(enemy.get("mark_timer", 0.0)) > 0.0 else 1.0)
+	enemy.hp = float(enemy.hp) - dealt
+	return dealt
+
+func _apply_poison(enemy: Dictionary, dps: float, kind: String) -> void:
+	enemy["poison_timer"] = 3.0
+	enemy["poison_dps"] = maxf(float(enemy.get("poison_dps", 0.0)), dps)
+	enemy["poison_kind"] = kind
+
+func _apply_stun(enemy: Dictionary, duration: float) -> void:
+	enemy["stun_timer"] = maxf(float(enemy.get("stun_timer", 0.0)), duration)
+
+func _apply_hit_effects(enemy: Dictionary, shot: Dictionary, dealt_damage: float) -> void:
+	var tower_id := str(shot.get("tower_id", ""))
+	var branch := str(shot.get("specialization", ""))
+	if tower_id == "archer" and branch == "B":
+		_apply_poison(enemy, dealt_damage * 0.25, "poison")
+	elif tower_id == "cannon" and branch == "A":
+		_apply_stun(enemy, 0.5)
+	elif tower_id == "cannon" and branch == "B":
+		_apply_poison(enemy, dealt_damage * 0.30, "burn")
+	elif tower_id == "frost":
+		enemy.slow_timer = maxf(float(enemy.get("slow_timer", 0.0)), float(shot.get("slow_duration", 1.8)))
+		if branch == "A" and randf() < 0.20:
+			_apply_stun(enemy, 1.2)
+		elif branch == "B":
+			enemy["mark_timer"] = 4.0
+	elif tower_id == "bolt" and branch == "A":
+		_apply_stun(enemy, 0.35)
+	elif tower_id == "bolt" and branch == "B":
+		_apply_poison(enemy, dealt_damage * 0.35, "poison")
+
+func _hit_enemy(enemy: Dictionary, shot: Dictionary, amount: float) -> void:
+	var dealt := _damage_enemy(enemy, amount)
+	_apply_hit_effects(enemy, shot, dealt)
+
+func _apply_projectile_hit(shot: Dictionary, target: Dictionary, target_pos: Vector2) -> void:
+	var damage := float(shot.damage)
+	if str(shot.get("tower_id", "")) == "archer" and str(shot.get("specialization", "")) == "A" and randf() < 0.25:
+		damage *= 2.5
+		effects.append({"position": target_pos, "life": 0.3, "max_life": 0.3, "radius": 20.0, "color": Color("#f4c542")})
+	_hit_enemy(target, shot, damage)
+	var size := get_viewport_rect().size
+	if str(shot.get("tower_id", "")) == "cannon":
+		for nearby in enemies:
+			if nearby != target and float(nearby.hp) > 0.0 and _path_position(nearby.distance, size).distance_to(target_pos) <= float(shot.get("splash", 58.0)):
+				_hit_enemy(nearby, shot, damage * 0.55)
+	elif str(shot.get("tower_id", "")) == "bolt":
+		var hit: Array[Dictionary] = [target]
+		var current_pos := target_pos
+		var chain_damage := damage
+		for step_index in range(int(shot.get("chain_extra", 1))):
+			var next_enemy: Dictionary = {}
+			var best_distance := 82.0
+			for nearby in enemies:
+				if hit.has(nearby) or float(nearby.hp) <= 0.0:
+					continue
+				var distance := _path_position(nearby.distance, size).distance_to(current_pos)
+				if distance <= best_distance:
+					best_distance = distance
+					next_enemy = nearby
+			if next_enemy.is_empty():
+				break
+			chain_damage *= 0.65
+			_hit_enemy(next_enemy, shot, chain_damage)
+			hit.append(next_enemy)
+			current_pos = _path_position(next_enemy.distance, size)
+			effects.append({"position": current_pos, "life": 0.2, "max_life": 0.2, "radius": 12.0, "color": Color("#ffd54f")})
 
 func _update_projectiles(delta: float) -> void:
 	for i in range(projectiles.size()-1,-1,-1):
@@ -659,20 +1163,7 @@ func _update_projectiles(delta: float) -> void:
 		var direction: Vector2 = target_pos - shot.position
 		var step: float = float(shot.speed) * delta
 		if direction.length() <= step:
-			target.hp -= shot.damage
-			if shot.tower_id == "frost":
-				target.slow_timer = 1.8
-			elif shot.tower_id == "cannon":
-				for nearby in enemies:
-					if nearby != target and _path_position(nearby.distance,get_viewport_rect().size).distance_to(target_pos) <= 58.0:
-						nearby.hp -= shot.damage * 0.55
-			elif shot.tower_id == "bolt":
-				var chained := false
-				for nearby in enemies:
-					if nearby != target and _path_position(nearby.distance,get_viewport_rect().size).distance_to(target_pos) <= 82.0:
-						nearby.hp -= shot.damage * 0.65
-						chained = true
-						break
+			_apply_projectile_hit(shot, target, target_pos)
 			effects.append({"position":target_pos,"life":0.22,"max_life":0.22,"radius":13.0,"color":shot.color})
 			projectiles.remove_at(i)
 			_process_enemy_deaths()
@@ -698,6 +1189,11 @@ func _process_enemy_deaths() -> void:
 					"distance":child_distance,
 					"speed":76.0,
 					"slow_timer":0.0,
+					"stun_timer":0.0,
+					"poison_timer":0.0,
+					"poison_dps":0.0,
+					"poison_kind":"",
+					"mark_timer":0.0,
 					"reward":2,
 					"color":Color("#91c86c"),
 					"radius":11.0
@@ -734,30 +1230,46 @@ func _update_effects(delta: float) -> void:
 			effects.remove_at(i)
 
 func _check_wave_end() -> void:
-	if wave_running and spawn_queue.is_empty() and enemies.is_empty():
+	if wave_running and spawn_queue.is_empty() and enemies.is_empty() and not game_over:
 		wave_running = false
 		var bonus := 12 + wave*2
 		gold += bonus
+		_record_best_wave()
 		hint_label.text = "Fala odparta! Bonus: %d zł" % bonus
+		_play_tone(660.0, 0.12)
 		_update_status()
 		if wave >= _wave_limit():
 			game_over = true
-			_show_end(true)
+			_show_end(not boss_escaped and lives > 0)
+		elif wave % 2 == 0:
+			_offer_perks()
 
 func _wave_limit() -> int:
 	return 8 + map_index * 2
 
 func _show_end(victory: bool) -> void:
+	if victory:
+		_unlock_next_map()
+		_play_tone(880.0, 0.4, -12.0)
+	else:
+		_play_tone(80.0, 0.5, -10.0)
+	_record_best_wave()
 	end_label.text = "ZWYCIĘSTWO!" if victory else "KONIEC GRY"
-	end_button.text = "NASTĘPNA MAPA" if victory and map_index < MAPS.size()-1 else "ZAGRAJ PONOWNIE"
+	end_button.text = "NASTĘPNA MAPA" if victory and map_index + 1 < unlocked_maps else "ZAGRAJ PONOWNIE"
 	end_panel.visible = true
 	end_panel.size = Vector2(360,190)
 	end_panel.position = (get_viewport_rect().size-end_panel.size)*0.5
-	hint_label.text = "Udało się obronić krainę!" if victory else "Twoja baza została zdobyta."
+	if victory:
+		hint_label.text = "Udało się obronić krainę! Rekord fali: %d" % best_wave
+	elif boss_escaped:
+		hint_label.text = "Boss uciekł — mapa nie została ukończona. Rekord fali: %d" % best_wave
+	else:
+		hint_label.text = "Twoja baza została zdobyta. Rekord fali: %d" % best_wave
+	_update_status()
 
 func _on_end_button() -> void:
 	end_panel.visible = false
-	if end_label.text == "ZWYCIĘSTWO!" and map_index < MAPS.size()-1:
+	if end_label.text == "ZWYCIĘSTWO!" and map_index + 1 < unlocked_maps:
 		map_index += 1
 	_reset_level()
 
@@ -768,7 +1280,11 @@ func _toggle_pause() -> void:
 	get_tree().paused = false
 
 func _next_map() -> void:
-	map_index = (map_index + 1) % MAPS.size()
+	if unlocked_maps <= 1:
+		hint_label.text = "Kolejna mapa jest zablokowana — ukończ najpierw %s." % MAPS[map_index].name
+		_play_tone(160.0, 0.1, -16.0)
+		return
+	map_index = (map_index + 1) % unlocked_maps
 	_reset_level()
 
 func _reset_level() -> void:
@@ -783,8 +1299,20 @@ func _reset_level() -> void:
 	spawn_queue.clear()
 	wave_running = false
 	game_over = false
+	paused = false
+	if pause_button:
+		pause_button.text = "Ⅱ"
+	freeze_cooldown = 0.0
+	boss_escaped = false
+	perk_active = false
+	perk_choices.clear()
+	if perk_panel:
+		perk_panel.visible = false
+	_reset_buffs()
 	end_panel.visible = false
 	selected_tower = {}
+	for button in tower_buttons:
+		button.modulate = Color.WHITE
 	_update_status()
 	hint_label.text = "Mapa: %s. Wybierz wieżę i rozpocznij falę." % MAPS[map_index].name
 	queue_redraw()
