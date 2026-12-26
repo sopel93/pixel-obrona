@@ -21,8 +21,12 @@ Nowa wersja jest rozwijana równolegle. Dotychczasowa gra HTML/Canvas pozostaje 
 - Budowanie przez wybór ikony i dotknięcie wolnego pola.
 - Dotknięcie postawionej wieży otwiera półprzezroczysty panel kontekstowy z poziomem, obrażeniami, zasięgiem oraz akcjami ulepszania i sprzedaży.
 - Ulepszanie do poziomu 3; sprzedaż zwraca 70% łącznej zainwestowanej kwoty.
+- Na poziomie 3 każda wieża wybiera specjalizację A albo B (m.in. krytyk, jad, ogłuszenie, podpalenie, zamrożenie, piętno, szok i zaraza), a panel pozwala też przełączać tryb celowania: pierwszy / ostatni / silny / słaby.
+- Perki co drugą ukończoną falę (wybór 1 z 3 wzmocnień), zdolność „Lód” zamrażająca wszystkich wrogów na 2,5 s (cooldown 45 s), przyspieszenie gry x1/x2/x3 oraz wczesne wezwanie następnej fali za bonus złota.
+- Proceduralne efekty dźwiękowe z przyciskiem wyciszenia.
+- Zapis postępu w `user://`: ukończenie mapy odblokowuje następną (startowo dostępna jest tylko pierwsza), zapisywany jest też rekord fali. Ucieczka bossa nie zalicza mapy jako ukończonej.
 - Panel dopasowuje położenie do krawędzi ekranu i pozostaje na mapie jako nakładka.
-- Pływający HUD, pauza i przełączanie map.
+- Pływający HUD, pauza i przełączanie odblokowanych map.
 - Podłączono oryginalne atlasy fantasy i dekoracji środowiska; jest to pierwszy etap oprawy, jeszcze nie finalna grafika produkcyjna.
 
 ## Struktura
@@ -32,6 +36,7 @@ Nowa wersja jest rozwijana równolegle. Dotychczasowa gra HTML/Canvas pozostaje 
 - `tests/test_enemy_behaviors.gd` — testy regresyjne podziału blobów i leczenia.
 - `tests/test_tower_panel.gd` — test panelu wieży, ulepszania, sprzedaży i położenia przy krawędziach.
 - `tests/test_art_assets.gd` — test importu atlasów, granic regionów i zachowania proporcji sprite'ów.
+- `tests/test_mechanics.gd` — testy zapisu/odblokowania map, trybów celowania, specjalizacji i efektów, perków, cooldownu lodu, wczesnego wezwania fali oraz ucieczki bossa.
 - `.github/workflows/godot-check.yml` — walidacja projektu i testy regresyjne w Godot headless.
 
 ## Weryfikacja
