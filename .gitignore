@@ -16,3 +16,7 @@ mono_crash.*.json
 # System / editor files
 .DS_Store
 Thumbs.db
+build/
+*.apk
+*.aab
+*.keystore
