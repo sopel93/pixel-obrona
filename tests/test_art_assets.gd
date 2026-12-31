@@ -6,6 +6,7 @@ var failures := 0
 func _initialize() -> void:
 	var paths := [
 		"res://assets/painted/map_laka.png",
+		"res://assets/painted/map_las.png",
 		"res://assets/painted/castle.png",
 		"res://assets/painted/tower_archer.png",
 		"res://assets/painted/tower_cannon.png",
@@ -23,14 +24,15 @@ func _initialize() -> void:
 		if texture:
 			_check(texture.get_width() >= 100 and texture.get_height() >= 100,
 				"asset za mały: " + path)
-	var map_texture: Texture2D = load(paths[0])
-	_check(map_texture.get_width() == 1600 and map_texture.get_height() == 720,
-		"mapa Łąki ma mieć 1600x720")
+	for map_path in [paths[0], paths[1]]:
+		var map_texture: Texture2D = load(map_path)
+		_check(map_texture.get_width() == 1600 and map_texture.get_height() == 720,
+			"mapa ma mieć 1600x720: " + map_path)
 	if failures > 0:
 		push_error("Painted asset tests failed: %d" % failures)
 		quit(1)
 		return
-	print("PASS: painted map, castle, 4 towers and 5 enemies load")
+	print("PASS: painted maps (Łąka, Las), castle, 4 towers and 5 enemies load")
 	quit(0)
 
 func _check(condition: bool, message: String) -> void:

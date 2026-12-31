@@ -9,6 +9,7 @@ func _initialize() -> void:
 func _run() -> void:
 	var packed: PackedScene = load("res://scenes/main.tscn")
 	var game: Node2D = packed.instantiate()
+	game.save_path_override = "user://test_tower_panel.cfg"
 	root.add_child(game)
 	await process_frame
 

@@ -1,11 +1,13 @@
 extends Node2D
 
-## Pixel Obrona — prototyp „malowane fantasy” (styl A), jedna mapa: Łąka.
+## Pixel Obrona — „malowane fantasy” (styl A): menu główne, wybór mapy
+## (Łąka / Las) i rozgrywka. Dane map i balansu: scripts/data.gd.
 ## Scena zbudowana z węzłów: Sprite2D, CPUParticles2D, Line2D i tweenów,
 ## zamiast statycznego rysowania w _draw(). Dane balansu: scripts/data.gd.
 
 const Data := preload("res://scripts/data.gd")
-const MAP_TEXTURE := preload("res://assets/painted/map_laka.png")
+const SaveGameScript := preload("res://scripts/save_game.gd")
+const SoundScript := preload("res://scripts/sound.gd")
 const CASTLE_TEXTURE := preload("res://assets/painted/castle.png")
 # Sink każdego budynku z osobna (px poniżej punktu styku z gruntem):
 # podstawa sprite'a ma dotykać ziemi i być w całości widoczna — bez cienia
@@ -14,18 +16,15 @@ const BUILDING_SINKS := {
 	"archer": 8.0, "cannon": 6.0, "frost": 8.0, "bolt": 8.0, "castle": 12.0,
 }
 
-# Mapa 1600x720 (20:9, pełny ekran telefonu): oryginalna scena 1280x720
-# wyśrodkowana z offsetem +160 px, boki dorysowane (outpainting).
+# Mapy 1600x720 (20:9, pełny ekran telefonu). Trasa, zamek, przeszkody
+# i fale każdej mapy są w Data.MAPS — tu tylko bieżący wybór.
 const VIEW_SIZE := Vector2(1600, 720)
-const PATH_POINTS: Array[Vector2] = [
-	Vector2(-40, 405), Vector2(290, 405), Vector2(415, 382), Vector2(520, 315),
-	Vector2(625, 238), Vector2(750, 196), Vector2(875, 202), Vector2(965, 272),
-	Vector2(1018, 375), Vector2(1065, 462), Vector2(1185, 490), Vector2(1265, 448),
-	Vector2(1292, 362), Vector2(1318, 322),
-]
-const CASTLE_POS := Vector2(1356, 352)
-const POND_CENTER := Vector2(398, 140)
-const POND_RADII := Vector2(150, 92)
+
+var current_map_id := "laka"
+var selected_map_id := "laka"
+var in_menu := true
+var start_speed := 1.0
+var path_points: Array = []
 
 var gold: int = Data.START_GOLD
 var lives: int = Data.START_LIVES
@@ -83,22 +82,76 @@ var end_panel: PanelContainer
 var end_label: Label
 var pause_panel: PanelContainer
 var cards: Dictionary = {}
+var hud_layer: CanvasLayer
+var map_title_label: Label
+var bg_sprite: Sprite2D
+var castle_node: Node2D
+var menu_layer: CanvasLayer
+var menu_bg: TextureRect
+var menu_cards: Dictionary = {}
+var menu_badges: Dictionary = {}
+var menu_progress_labels: Dictionary = {}
+var menu_lock_overlays: Dictionary = {}
+var menu_speed_button: Button
+var menu_mute_button: Button
+var pause_mute_button: Button
+var spec_panel: PanelContainer
+var spec_title_label: Label
+var spec_button_a: Button
+var spec_button_b: Button
+var choosing_spec := false
+
+## Zapis postępu/ustawień i dźwięk. save_path_override ustawiają testy
+## przed dodaniem sceny do drzewa, żeby nie ruszać prawdziwego zapisu.
+var save_path_override := ""
+var save_game: RefCounted
+var sound: Node
+var demo_mode := false
 
 var _segments: Array[Dictionary] = []
 var _path_total := 0.0
 
 func _ready() -> void:
-	_build_path()
+	demo_mode = "demo-shot" in OS.get_cmdline_user_args()
+	save_game = SaveGameScript.new(save_path_override if save_path_override != "" else SaveGameScript.DEFAULT_PATH)
+	save_game.load_progress()
+	start_speed = save_game.start_speed
+	sound = SoundScript.new()
+	add_child(sound)
+	sound.set_muted(save_game.muted)
 	_load_textures()
 	_build_world()
 	_build_hud()
-	_reset_game()
-	_update_hud()
-	if "demo-shot" in OS.get_cmdline_user_args():
+	_build_menu()
+	_load_map("laka")
+	_show_menu()
+	sound.start_music()
+	if demo_mode:
 		_setup_demo()
 		_save_demo_screenshot.call_deferred()
 
+func _persist() -> void:
+	if not demo_mode:
+		save_game.save_progress()
+
+func _toggle_muted() -> void:
+	save_game.muted = not save_game.muted
+	sound.set_muted(save_game.muted)
+	_refresh_mute_buttons()
+	_persist()
+	if not save_game.muted:
+		sound.play("ui_click")
+
+func _refresh_mute_buttons() -> void:
+	var text := "DŹWIĘK: WYŁ" if save_game.muted else "DŹWIĘK: WŁ"
+	if menu_mute_button:
+		menu_mute_button.text = text
+	if pause_mute_button:
+		pause_mute_button.text = text
+
 func _load_textures() -> void:
+	for map_id in Data.MAPS:
+		textures["map_" + map_id] = load(Data.MAPS[map_id].texture)
 	for id in Data.TOWERS:
 		textures[id] = load(Data.TOWERS[id].texture)
 	for id in Data.ENEMIES:
@@ -114,12 +167,16 @@ func _load_textures() -> void:
 	glow_texture.width = 128
 	glow_texture.height = 128
 
+func map_data() -> Dictionary:
+	return Data.MAPS[current_map_id]
+
 func _build_path() -> void:
+	path_points = map_data().path
 	_segments.clear()
 	_path_total = 0.0
-	for i in range(1, PATH_POINTS.size()):
-		var a := PATH_POINTS[i - 1]
-		var b := PATH_POINTS[i]
+	for i in range(1, path_points.size()):
+		var a: Vector2 = path_points[i - 1]
+		var b: Vector2 = path_points[i]
 		var length := a.distance_to(b)
 		_segments.append({"a": a, "b": b, "start": _path_total, "length": length})
 		_path_total += length
@@ -130,7 +187,7 @@ func path_position(distance: float) -> Vector2:
 		if d <= float(seg.start) + float(seg.length):
 			var t := (d - float(seg.start)) / maxf(float(seg.length), 0.001)
 			return (seg.a as Vector2).lerp(seg.b, t)
-	return PATH_POINTS[PATH_POINTS.size() - 1]
+	return path_points[path_points.size() - 1]
 
 func path_direction(distance: float) -> Vector2:
 	var a := path_position(distance)
@@ -152,19 +209,19 @@ func distance_to_path(point: Vector2) -> float:
 func _build_world() -> void:
 	world = Node2D.new()
 	add_child(world)
-	var bg := Sprite2D.new()
-	bg.texture = MAP_TEXTURE
-	bg.position = VIEW_SIZE * 0.5
-	bg.z_index = -20
-	world.add_child(bg)
+	bg_sprite = Sprite2D.new()
+	bg_sprite.texture = textures["map_" + current_map_id]
+	bg_sprite.position = VIEW_SIZE * 0.5
+	bg_sprite.z_index = -20
+	world.add_child(bg_sprite)
 
 	entities = Node2D.new()
 	entities.y_sort_enabled = true
 	world.add_child(entities)
 
-	var castle := _make_sprite(CASTLE_TEXTURE, 218.0, "building", "castle")
-	castle.position = CASTLE_POS
-	entities.add_child(castle)
+	castle_node = _make_sprite(CASTLE_TEXTURE, 218.0, "building", "castle")
+	castle_node.position = map_data().castle_pos
+	entities.add_child(castle_node)
 
 	fx_layer = Node2D.new()
 	fx_layer.z_index = 40
@@ -353,10 +410,14 @@ func _make_button(text: String, size: int = 22) -> Button:
 	button.add_theme_stylebox_override("hover", _panel_style(Color(0.34, 0.23, 0.13, 0.98), Color(1.0, 0.8, 0.4)))
 	button.add_theme_stylebox_override("pressed", _panel_style(Color(0.16, 0.11, 0.07, 0.98), Color(1.0, 0.8, 0.4)))
 	button.add_theme_stylebox_override("disabled", _panel_style(Color(0.18, 0.16, 0.14, 0.85), Color(0.45, 0.4, 0.32)))
+	button.pressed.connect(func() -> void:
+		if sound:
+			sound.play("ui_click"))
 	return button
 
 func _build_hud() -> void:
-	var layer := CanvasLayer.new()
+	hud_layer = CanvasLayer.new()
+	var layer := hud_layer
 	add_child(layer)
 
 	var top := PanelContainer.new()
@@ -373,11 +434,11 @@ func _build_hud() -> void:
 	top_row.add_child(hud_gold)
 	top_row.add_child(hud_wave)
 
-	var title := _make_label("ŁĄKA", 30, Color(1, 0.9, 0.6))
-	title.position = Vector2(700, 14)
-	title.size = Vector2(200, 40)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	layer.add_child(title)
+	map_title_label = _make_label("ŁĄKA", 30, Color(1, 0.9, 0.6))
+	map_title_label.position = Vector2(700, 14)
+	map_title_label.size = Vector2(200, 40)
+	map_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	layer.add_child(map_title_label)
 
 	speed_button = _make_button("x1", 22)
 	speed_button.position = Vector2(1428, 12)
@@ -399,6 +460,7 @@ func _build_hud() -> void:
 	_build_cards(layer)
 	_build_confirm_bar(layer)
 	_build_tower_panel(layer)
+	_build_spec_panel(layer)
 	_build_overlays(layer)
 
 func _build_cards(layer: CanvasLayer) -> void:
@@ -482,10 +544,118 @@ func _build_tower_panel(layer: CanvasLayer) -> void:
 	close.pressed.connect(_close_tower_panel)
 	row.add_child(close)
 
+## Panel wyboru specjalizacji przy ulepszeniu na poziom 3:
+## dwa duże przyciski z opisami, gra wstrzymana na czas wyboru.
+func _build_spec_panel(layer: CanvasLayer) -> void:
+	spec_panel = PanelContainer.new()
+	spec_panel.position = Vector2(370, 168)
+	spec_panel.custom_minimum_size = Vector2(860, 384)
+	spec_panel.visible = false
+	spec_panel.add_theme_stylebox_override("panel", _panel_style(Color(0.13, 0.10, 0.07, 0.97), Color(1.0, 0.85, 0.35), 20, 4))
+	layer.add_child(spec_panel)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 16)
+	spec_panel.add_child(column)
+	spec_title_label = _make_label("Specjalizacja", 36, Color(1, 0.88, 0.5))
+	spec_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(spec_title_label)
+	var hint := _make_label("Wybierz jedną — wybór jest trwały dla tej wieży.", 21)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(hint)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 18)
+	column.add_child(row)
+	spec_button_a = _make_button("", 25)
+	spec_button_a.custom_minimum_size = Vector2(404, 196)
+	spec_button_a.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	spec_button_a.pressed.connect(func() -> void: choose_specialization("A"))
+	row.add_child(spec_button_a)
+	spec_button_b = _make_button("", 25)
+	spec_button_b.custom_minimum_size = Vector2(404, 196)
+	spec_button_b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	spec_button_b.pressed.connect(func() -> void: choose_specialization("B"))
+	row.add_child(spec_button_b)
+	var cancel := _make_button("ANULUJ (zostaje poziom 2)", 22)
+	cancel.custom_minimum_size = Vector2(0, 56)
+	cancel.pressed.connect(_close_spec_panel)
+	column.add_child(cancel)
+
+func _open_spec_panel() -> void:
+	if inspected_tower.is_empty():
+		return
+	var data: Dictionary = Data.TOWERS[inspected_tower.id]
+	var cost := _upgrade_cost(inspected_tower)
+	spec_title_label.text = "Specjalizacja: %s → poziom 3" % data.label
+	for branch in ["A", "B"]:
+		var spec: Dictionary = Data.specialization(str(inspected_tower.id), branch)
+		var button := spec_button_a if branch == "A" else spec_button_b
+		button.text = "%s\n\n%s\n\nKoszt: ● %d" % [spec.name, spec.desc, cost]
+		button.disabled = gold < cost
+	choosing_spec = true
+	spec_panel.visible = true
+	tower_panel.visible = false
+
+func _close_spec_panel() -> void:
+	choosing_spec = false
+	spec_panel.visible = false
+	_refresh_tower_panel()
+
+func _upgrade_cost(tower: Dictionary) -> int:
+	return int(round(float(Data.TOWERS[tower.id].cost) * 0.75 * float(tower.level)))
+
+func choose_specialization(branch: String) -> bool:
+	if inspected_tower.is_empty() or int(inspected_tower.level) != 2:
+		return false
+	if Data.specialization(str(inspected_tower.id), branch).is_empty():
+		return false
+	var cost := _upgrade_cost(inspected_tower)
+	if gold < cost:
+		sound.play("error")
+		return false
+	gold -= cost
+	inspected_tower.invested = int(inspected_tower.invested) + cost
+	inspected_tower.level = 3
+	inspected_tower.specialization = branch
+	_apply_spec_gem(inspected_tower)
+	choosing_spec = false
+	spec_panel.visible = false
+	var node: Node2D = inspected_tower.node
+	_burst(node.position + Vector2(0, -70), Data.specialization(str(inspected_tower.id), branch).gem, 34, 230.0)
+	_ring(node.position, 70.0, Color(1.0, 0.85, 0.4, 0.9))
+	sound.play("spec_choose")
+	_show_message("Specjalizacja: %s." % Data.specialization(str(inspected_tower.id), branch).name)
+	_refresh_tower_panel()
+	_update_hud()
+	return true
+
+## Mały kolorowy klejnot nad wieżą pokazuje wybraną specjalizację.
+func _apply_spec_gem(tower: Dictionary) -> void:
+	var node: Node2D = tower.node
+	if node.has_meta("spec_gem"):
+		(node.get_meta("spec_gem") as Node).queue_free()
+	var spec: Dictionary = Data.specialization(str(tower.id), str(tower.get("specialization", "")))
+	if spec.is_empty():
+		return
+	var height := float(Data.TOWERS[tower.id].height)
+	var gem := Polygon2D.new()
+	gem.polygon = PackedVector2Array([Vector2(0, -13), Vector2(10, 0), Vector2(0, 13), Vector2(-10, 0)])
+	gem.color = spec.gem
+	gem.position = Vector2(0, -height - 16.0 + float(node.get_meta("sink")))
+	gem.z_index = 20
+	var outline := Line2D.new()
+	outline.points = gem.polygon
+	outline.closed = true
+	outline.width = 2.5
+	outline.default_color = Color(0.15, 0.1, 0.05, 0.9)
+	gem.add_child(outline)
+	node.add_child(gem)
+	node.set_meta("spec_gem", gem)
+	node.set_meta("spec_gem_base_y", gem.position.y)
+
 func _build_overlays(layer: CanvasLayer) -> void:
 	end_panel = PanelContainer.new()
-	end_panel.position = Vector2(550, 240)
-	end_panel.custom_minimum_size = Vector2(500, 220)
+	end_panel.position = Vector2(510, 168)
+	end_panel.custom_minimum_size = Vector2(580, 364)
 	end_panel.visible = false
 	end_panel.add_theme_stylebox_override("panel", _panel_style(Color(0.13, 0.10, 0.07, 0.96), Color(0.85, 0.65, 0.30), 20, 4))
 	layer.add_child(end_panel)
@@ -499,10 +669,13 @@ func _build_overlays(layer: CanvasLayer) -> void:
 	var restart := _make_button("ZAGRAJ PONOWNIE", 24)
 	restart.pressed.connect(_reset_game)
 	end_column.add_child(restart)
+	var end_menu := _make_button("MENU GŁÓWNE", 24)
+	end_menu.pressed.connect(_show_menu)
+	end_column.add_child(end_menu)
 
 	pause_panel = PanelContainer.new()
-	pause_panel.position = Vector2(600, 250)
-	pause_panel.custom_minimum_size = Vector2(400, 200)
+	pause_panel.position = Vector2(600, 168)
+	pause_panel.custom_minimum_size = Vector2(400, 364)
 	pause_panel.visible = false
 	pause_panel.add_theme_stylebox_override("panel", _panel_style(Color(0.13, 0.10, 0.07, 0.96), Color(0.85, 0.65, 0.30), 20, 4))
 	layer.add_child(pause_panel)
@@ -516,9 +689,281 @@ func _build_overlays(layer: CanvasLayer) -> void:
 	var resume := _make_button("WZNÓW", 24)
 	resume.pressed.connect(_on_pause_pressed)
 	pause_column.add_child(resume)
+	pause_mute_button = _make_button("DŹWIĘK: WŁ", 24)
+	pause_mute_button.pressed.connect(_toggle_muted)
+	pause_column.add_child(pause_mute_button)
 	var restart2 := _make_button("OD NOWA", 24)
 	restart2.pressed.connect(func() -> void: paused = false; pause_panel.visible = false; _reset_game())
 	pause_column.add_child(restart2)
+	var pause_menu := _make_button("MENU GŁÓWNE", 24)
+	pause_menu.pressed.connect(_show_menu)
+	pause_column.add_child(pause_menu)
+
+# ------------------------------------------------------------------ menu główne
+
+func _build_menu() -> void:
+	menu_layer = CanvasLayer.new()
+	menu_layer.layer = 10
+	add_child(menu_layer)
+	menu_bg = TextureRect.new()
+	menu_bg.texture = textures["map_" + selected_map_id]
+	menu_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	menu_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	menu_bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	menu_layer.add_child(menu_bg)
+	var shade := ColorRect.new()
+	shade.color = Color(0.04, 0.08, 0.05, 0.45)
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	menu_layer.add_child(shade)
+
+	var title := _make_label("Pixel Obrona", 92, Color(1.0, 0.87, 0.45))
+	title.position = Vector2(300, 22)
+	title.size = Vector2(1000, 115)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_color_override("font_outline_color", Color(0.16, 0.09, 0.03))
+	title.add_theme_constant_override("outline_size", 14)
+	menu_layer.add_child(title)
+	var subtitle := _make_label("Broń zamku przed falami potworów!", 27, Color(1, 0.96, 0.86))
+	subtitle.position = Vector2(400, 140)
+	subtitle.size = Vector2(800, 36)
+	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	menu_layer.add_child(subtitle)
+
+	var card_x := 245.0
+	for map_id in Data.map_ids():
+		_build_menu_card(map_id, Vector2(card_x, 192))
+		card_x += 590.0
+
+	var play := _make_button("▶  GRAJ", 42)
+	play.position = Vector2(620, 524)
+	play.custom_minimum_size = Vector2(360, 90)
+	play.add_theme_stylebox_override("normal", _panel_style(Color(0.16, 0.42, 0.18, 0.97), Color(0.65, 0.95, 0.45), 18, 4))
+	play.add_theme_stylebox_override("hover", _panel_style(Color(0.22, 0.55, 0.23, 0.98), Color(0.8, 1.0, 0.55), 18, 4))
+	play.add_theme_stylebox_override("pressed", _panel_style(Color(0.11, 0.32, 0.13, 0.98), Color(0.8, 1.0, 0.55), 18, 4))
+	play.pressed.connect(_on_play_pressed)
+	menu_layer.add_child(play)
+
+	var speed_panel := PanelContainer.new()
+	speed_panel.position = Vector2(36, 622)
+	speed_panel.add_theme_stylebox_override("panel", _panel_style(Color(0.13, 0.10, 0.07, 0.88), Color(0.85, 0.65, 0.30)))
+	menu_layer.add_child(speed_panel)
+	var speed_row := HBoxContainer.new()
+	speed_row.add_theme_constant_override("separation", 12)
+	speed_panel.add_child(speed_row)
+	speed_row.add_child(_make_label("Prędkość startowa", 21))
+	menu_speed_button = _make_button("x%d" % int(start_speed), 21)
+	menu_speed_button.custom_minimum_size = Vector2(64, 44)
+	menu_speed_button.pressed.connect(_on_menu_speed_pressed)
+	speed_row.add_child(menu_speed_button)
+
+	menu_mute_button = _make_button("DŹWIĘK: WŁ", 21)
+	menu_mute_button.position = Vector2(1296, 622)
+	menu_mute_button.custom_minimum_size = Vector2(210, 60)
+	menu_mute_button.pressed.connect(_toggle_muted)
+	menu_layer.add_child(menu_mute_button)
+	_refresh_mute_buttons()
+
+	var version := _make_label("v0.5.0", 20, Color(1, 0.96, 0.86, 0.75))
+	version.position = Vector2(1470, 672)
+	version.size = Vector2(100, 28)
+	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	menu_layer.add_child(version)
+	_refresh_menu_cards()
+
+func _build_menu_card(map_id: String, pos: Vector2) -> void:
+	var data: Dictionary = Data.MAPS[map_id]
+	var card := PanelContainer.new()
+	card.position = pos
+	card.custom_minimum_size = Vector2(520, 306)
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	menu_layer.add_child(card)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 4)
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(column)
+	var thumb := TextureRect.new()
+	thumb.texture = textures["map_" + map_id]
+	thumb.custom_minimum_size = Vector2(0, 130)
+	thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(thumb)
+	var name_row := HBoxContainer.new()
+	name_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(name_row)
+	var name_label := _make_label(str(data.label), 36, Color(1, 0.9, 0.6))
+	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	name_row.add_child(name_label)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	name_row.add_child(spacer)
+	var badge := _make_label("✓ WYBRANA", 22, Color(0.65, 0.95, 0.45))
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	name_row.add_child(badge)
+	var desc := _make_label(str(data.description), 20)
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(desc)
+	var info := _make_label("%s  •  %d fal  •  %d ● na start" % [
+		str(data.difficulty), Data.wave_count(map_id), int(data.start_gold)],
+		20, Color(1, 0.84, 0.35))
+	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(info)
+	var progress := _make_label("", 22, Color(1.0, 0.85, 0.35))
+	progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(progress)
+	menu_progress_labels[map_id] = progress
+	card.gui_input.connect(_on_menu_card_input.bind(map_id))
+	menu_cards[map_id] = card
+	menu_badges[map_id] = badge
+	_build_lock_overlay(map_id, pos)
+
+## Nakładka zablokowanej mapy: przyciemnienie, rysowana kłódka
+## i czytelny napis, jak odblokować. Nie przechwytuje dotyku —
+## kliknięcie karty pokazuje komunikat z podpowiedzią.
+func _build_lock_overlay(map_id: String, pos: Vector2) -> void:
+	var overlay := Control.new()
+	overlay.position = pos
+	overlay.size = Vector2(520, 306)
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu_layer.add_child(overlay)
+	var shade := ColorRect.new()
+	shade.color = Color(0.03, 0.05, 0.04, 0.74)
+	shade.size = Vector2(520, 306)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(shade)
+	var lock := Node2D.new()
+	lock.position = Vector2(260, 118)
+	overlay.add_child(lock)
+	var shackle := Line2D.new()
+	var arc := PackedVector2Array()
+	for i in 25:
+		var angle := PI + PI * float(i) / 24.0
+		arc.append(Vector2(cos(angle) * 30.0, sin(angle) * 34.0 - 6.0))
+	shackle.points = arc
+	shackle.width = 11.0
+	shackle.default_color = Color(0.85, 0.87, 0.9)
+	shackle.antialiased = true
+	lock.add_child(shackle)
+	var body := Polygon2D.new()
+	body.polygon = PackedVector2Array([
+		Vector2(-44, -8), Vector2(44, -8), Vector2(44, 52), Vector2(-44, 52)])
+	body.color = Color(0.95, 0.75, 0.3)
+	lock.add_child(body)
+	var body_outline := Line2D.new()
+	body_outline.points = body.polygon
+	body_outline.closed = true
+	body_outline.width = 4.0
+	body_outline.default_color = Color(0.35, 0.22, 0.05)
+	lock.add_child(body_outline)
+	var keyhole := Polygon2D.new()
+	keyhole.polygon = _circle_points(9.0, 24)
+	keyhole.color = Color(0.2, 0.13, 0.04)
+	keyhole.position = Vector2(0, 16)
+	lock.add_child(keyhole)
+	var keyhole_stem := Polygon2D.new()
+	keyhole_stem.polygon = PackedVector2Array([
+		Vector2(-4, 18), Vector2(4, 18), Vector2(6, 38), Vector2(-6, 38)])
+	keyhole_stem.color = Color(0.2, 0.13, 0.04)
+	lock.add_child(keyhole_stem)
+	var locked_label := _make_label("ZABLOKOWANA", 32, Color(1, 0.9, 0.6))
+	locked_label.position = Vector2(60, 204)
+	locked_label.size = Vector2(400, 42)
+	locked_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	locked_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(locked_label)
+	var hint_label := _make_label(save_game.unlock_hint(map_id), 23)
+	hint_label.position = Vector2(30, 250)
+	hint_label.size = Vector2(460, 34)
+	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(hint_label)
+	overlay.visible = false
+	menu_lock_overlays[map_id] = overlay
+
+func _on_menu_card_input(event: InputEvent, map_id: String) -> void:
+	var pressed: bool = (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) \
+		or (event is InputEventScreenTouch and event.pressed)
+	if pressed:
+		select_map(map_id)
+
+func select_map(map_id: String) -> void:
+	if not save_game.is_unlocked(map_id):
+		sound.play("error")
+		var overlay := menu_lock_overlays[map_id] as Control
+		overlay.pivot_offset = overlay.size * 0.5
+		var tween := create_tween()
+		tween.tween_property(overlay, "scale", Vector2.ONE * 1.04, 0.09)
+		tween.tween_property(overlay, "scale", Vector2.ONE, 0.14)
+		return
+	selected_map_id = map_id
+	menu_bg.texture = textures["map_" + map_id]
+	_refresh_menu_cards()
+
+func _on_play_pressed() -> void:
+	if not save_game.is_unlocked(selected_map_id):
+		sound.play("error")
+		select_map(selected_map_id)  # puls kłódki jako podpowiedź
+		return
+	start_game(selected_map_id)
+
+func _stars_text(stars: int) -> String:
+	var text := ""
+	for i in 3:
+		text += "★" if i < stars else "☆"
+	return text
+
+func _refresh_menu_cards() -> void:
+	for map_id in menu_cards:
+		var selected: bool = map_id == selected_map_id
+		(menu_cards[map_id] as PanelContainer).add_theme_stylebox_override("panel",
+			_panel_style(Color(0.22, 0.17, 0.10, 0.96) if selected else Color(0.13, 0.10, 0.07, 0.92),
+				Color(1.0, 0.85, 0.35) if selected else Color(0.85, 0.65, 0.30),
+				16, 5 if selected else 3))
+		(menu_badges[map_id] as Label).visible = selected
+		(menu_lock_overlays[map_id] as Control).visible = not save_game.is_unlocked(map_id)
+		var progress_label := menu_progress_labels[map_id] as Label
+		if save_game.is_completed(map_id):
+			progress_label.text = "%s   Rekord: %d pkt" % [
+				_stars_text(save_game.stars(map_id)), save_game.best_score(map_id)]
+		elif save_game.is_unlocked(map_id):
+			progress_label.text = "☆☆☆   Jeszcze nieukończona"
+		else:
+			# Podpowiedź odblokowania pokazuje nakładka z kłódką.
+			progress_label.text = "☆☆☆"
+
+func _on_menu_speed_pressed() -> void:
+	start_speed = 2.0 if start_speed == 1.0 else (3.0 if start_speed == 2.0 else 1.0)
+	menu_speed_button.text = "x%d" % int(start_speed)
+	save_game.start_speed = start_speed
+	_persist()
+
+func _show_menu() -> void:
+	in_menu = true
+	paused = false
+	_reset_game()
+	menu_layer.visible = true
+	hud_layer.visible = false
+	if not save_game.is_unlocked(selected_map_id):
+		selected_map_id = "laka"
+	select_map(selected_map_id)
+	_refresh_menu_cards()
+
+func start_game(map_id: String) -> void:
+	selected_map_id = map_id
+	in_menu = false
+	_load_map(map_id)
+	menu_layer.visible = false
+	hud_layer.visible = true
+
+func _load_map(map_id: String) -> void:
+	current_map_id = map_id
+	_build_path()
+	bg_sprite.texture = textures["map_" + map_id]
+	castle_node.position = map_data().castle_pos
+	map_title_label.text = str(map_data().label).to_upper()
+	_reset_game()
 
 # ------------------------------------------------------------------ gra
 
@@ -533,24 +978,26 @@ func _reset_game() -> void:
 	enemies.clear()
 	projectiles.clear()
 	spawn_queue.clear()
-	gold = Data.START_GOLD
-	lives = Data.START_LIVES
+	gold = int(map_data().start_gold)
+	lives = int(map_data().start_lives)
 	wave = 0
 	wave_running = false
 	game_over = false
 	paused = false
-	speed = 1.0
+	speed = start_speed
 	selected_tower_id = ""
 	inspected_tower = {}
+	choosing_spec = false
 	if is_node_ready():
 		end_panel.visible = false
 		pause_panel.visible = false
 		confirm_bar.visible = false
 		tower_panel.visible = false
+		spec_panel.visible = false
 		ghost.visible = false
 		if inspected_range:
 			inspected_range.visible = false
-		speed_button.text = "x1"
+		speed_button.text = "x%d" % int(speed)
 		_show_message("Wybierz wieżę i postaw ją przy drodze.")
 		_update_hud()
 
@@ -563,14 +1010,14 @@ func _update_hud() -> void:
 		return
 	hud_lives.text = "♥ %d" % lives
 	hud_gold.text = "● %d" % gold
-	hud_wave.text = "FALA %d/%d" % [wave, Data.WAVES.size()]
+	hud_wave.text = "FALA %d/%d" % [wave, Data.wave_count(current_map_id)]
 	if game_over:
 		wave_button.text = "KONIEC"
 		wave_button.disabled = true
 	elif wave_running:
 		wave_button.text = "FALA TRWA…"
 		wave_button.disabled = true
-	elif wave >= Data.WAVES.size():
+	elif wave >= Data.wave_count(current_map_id):
 		wave_button.text = "WYGRANA"
 		wave_button.disabled = true
 	else:
@@ -586,7 +1033,7 @@ func _update_hud() -> void:
 		card.modulate = Color.WHITE if affordable else Color(0.55, 0.55, 0.55)
 
 func _process(delta: float) -> void:
-	if paused or game_over:
+	if in_menu or paused or game_over or choosing_spec:
 		return
 	_update_game(minf(delta, 0.05) * speed)
 
@@ -605,12 +1052,13 @@ func _update_game(dt: float) -> void:
 		world.position = Vector2.ZERO
 
 func start_wave() -> void:
-	if wave_running or game_over or wave >= Data.WAVES.size():
+	if wave_running or game_over or wave >= Data.wave_count(current_map_id):
 		return
 	wave += 1
-	spawn_queue = Data.wave_queue(wave)
+	spawn_queue = Data.wave_queue(wave, current_map_id)
 	spawn_timer = 0.2
 	wave_running = true
+	sound.play("wave_start")
 	_show_message("Fala %d nadchodzi!" % wave)
 	_update_hud()
 
@@ -624,7 +1072,7 @@ func _update_spawning(dt: float) -> void:
 
 func spawn_enemy(kind: String, distance: float) -> Dictionary:
 	var data: Dictionary = Data.ENEMIES[kind]
-	var hp := float(data.hp) * Data.wave_hp_multiplier(maxi(wave, 1))
+	var hp := float(data.hp) * Data.wave_hp_multiplier(maxi(wave, 1), current_map_id)
 	var node := _make_sprite(textures[kind], float(data.height), "flying" if bool(data.flying) else "ground")
 	node.position = path_position(distance)
 	entities.add_child(node)
@@ -647,6 +1095,7 @@ func spawn_enemy(kind: String, distance: float) -> Dictionary:
 		"flying": bool(data.flying), "armored": bool(data.armored),
 		"lives": int(data.lives), "node": node, "bar": bar_fg,
 		"bar_width": bar_width, "slow_timer": 0.0, "slow_factor": 0.0,
+		"stun_timer": 0.0,
 		"flash": 0.0, "phase": randf() * TAU, "dead": false,
 	}
 	enemies.append(enemy)
@@ -657,7 +1106,10 @@ func _update_enemies(dt: float) -> void:
 		if bool(enemy.dead):
 			continue
 		enemy.slow_timer = maxf(float(enemy.slow_timer) - dt, 0.0)
+		enemy.stun_timer = maxf(float(enemy.get("stun_timer", 0.0)) - dt, 0.0)
 		var factor := 1.0 - (float(enemy.slow_factor) if float(enemy.slow_timer) > 0.0 else 0.0)
+		if float(enemy.stun_timer) > 0.0:
+			factor = 0.0
 		enemy.distance = float(enemy.distance) + float(enemy.speed) * factor * dt
 		if float(enemy.distance) >= _path_total:
 			_enemy_escaped(enemy)
@@ -667,6 +1119,7 @@ func _update_enemies(dt: float) -> void:
 func _enemy_escaped(enemy: Dictionary) -> void:
 	enemy.dead = true
 	lives -= int(enemy.lives)
+	sound.play("leak")
 	shake = 9.0 if enemy.kind == "boss" else 5.0
 	_burst(path_position(_path_total), Color(1, 0.4, 0.3), 26, 190.0)
 	_show_message("%s dotarł do zamku! -%d ♥" % [Data.ENEMIES[enemy.kind].label, int(enemy.lives)])
@@ -683,7 +1136,7 @@ func _check_wave_end() -> void:
 	wave_running = false
 	var bonus := 20 + wave * 4
 	gold += bonus
-	if wave >= Data.WAVES.size():
+	if wave >= Data.wave_count(current_map_id):
 		_end_game(true)
 	else:
 		_show_message("Fala %d odparta! Bonus +%d ●" % [wave, bonus])
@@ -691,12 +1144,23 @@ func _check_wave_end() -> void:
 
 func _end_game(won: bool) -> void:
 	game_over = true
-	end_label.text = "ZWYCIĘSTWO!\nZamek ocalał." if won else "ZAMEK UPADŁ\nSpróbuj ponownie."
 	end_panel.visible = true
 	if won:
+		var result: Dictionary = save_game.record_victory(current_map_id, lives, gold)
+		_persist()
+		sound.play("victory")
+		var text := "ZWYCIĘSTWO!\n%s\nWynik: %d pkt (rekord: %d)" % [
+			_stars_text(int(result.stars)), int(result.score),
+			save_game.best_score(current_map_id)]
+		for map_id in result.newly_unlocked:
+			text += "\nOdblokowano mapę: %s!" % Data.MAPS[map_id].label
+		end_label.text = text
 		for i in 5:
 			_burst(Vector2(380 + i * 210, 220 + (i % 2) * 120),
 				Color.from_hsv(randf(), 0.75, 1.0), 34, 260.0)
+	else:
+		sound.play("defeat")
+		end_label.text = "ZAMEK UPADŁ\nSpróbuj ponownie."
 	_update_hud()
 
 # ------------------------------------------------------------------ wieże
@@ -706,10 +1170,11 @@ func placement_error(pos: Vector2) -> String:
 		return "Poza mapą"
 	if distance_to_path(pos) < 58.0:
 		return "Za blisko drogi"
-	var pond_delta := (pos - POND_CENTER) / POND_RADII
-	if pond_delta.length() < 1.0:
-		return "Tu jest staw"
-	if pos.distance_to(CASTLE_POS) < 120.0:
+	for obstacle in map_data().obstacles:
+		var delta: Vector2 = (pos - (obstacle.center as Vector2)) / (obstacle.radii as Vector2)
+		if delta.length() < 1.0:
+			return str(obstacle.error)
+	if pos.distance_to(map_data().castle_pos) < 120.0:
 		return "Za blisko zamku"
 	for tower in towers:
 		if pos.distance_to(tower.position) < 78.0:
@@ -743,6 +1208,7 @@ func place_tower(id: String, pos: Vector2, free: bool = false) -> bool:
 	towers.append({
 		"id": id, "position": pos, "node": node, "level": 1,
 		"timer": 0.25, "invested": int(data.cost), "phase": randf() * TAU,
+		"specialization": "",
 	})
 	_burst(pos + Vector2(0, -10), Color(0.9, 0.8, 0.55), 16, 130.0)
 	_update_hud()
@@ -751,14 +1217,28 @@ func place_tower(id: String, pos: Vector2, free: bool = false) -> bool:
 func tower_stats(tower: Dictionary) -> Dictionary:
 	var data: Dictionary = Data.TOWERS[tower.id]
 	var level := int(tower.level)
-	return {
+	var stats := {
 		"damage": float(data.damage) * (1.0 + 0.65 * float(level - 1)),
 		"cooldown": float(data.cooldown) * (1.0 - 0.08 * float(level - 1)),
 		"range": float(data.range) + 13.0 * float(level - 1),
 		"splash": float(data.splash), "chain": int(data.chain),
 		"slow": float(data.slow), "slow_time": float(data.slow_time),
 		"can_hit_flying": bool(data.can_hit_flying),
+		"pierce": false, "stun": 0.0,
 	}
+	var spec: Dictionary = Data.specialization(
+		str(tower.id), str(tower.get("specialization", "")))
+	if not spec.is_empty():
+		stats.damage = float(stats.damage) * float(spec.damage_mult)
+		stats.cooldown = float(stats.cooldown) * float(spec.cooldown_mult)
+		stats.range = float(stats.range) + float(spec.range_add)
+		stats.splash = float(stats.splash) * float(spec.splash_mult)
+		stats.chain = int(stats.chain) + int(spec.chain_add)
+		stats.slow = clampf(float(stats.slow) + float(spec.slow_add), 0.0, 0.85)
+		stats.slow_time = float(stats.slow_time) + float(spec.slow_time_add)
+		stats.pierce = bool(spec.pierce)
+		stats.stun = float(spec.stun)
+	return stats
 
 func _update_towers(dt: float) -> void:
 	for tower in towers:
@@ -787,6 +1267,7 @@ func _fire(tower: Dictionary, target: Dictionary, stats: Dictionary) -> void:
 	var from: Vector2 = tower.position + Vector2(0, -float(data.height) * 0.84 + float((tower.node as Node2D).get_meta("sink")))
 	_recoil(tower, target)
 	_muzzle_flash(from, data.projectile_color)
+	sound.play("shoot_" + str(tower.id))
 	if int(stats.chain) > 0:
 		_lightning_strike(tower, target, stats)
 		return
@@ -813,6 +1294,7 @@ func _fire(tower: Dictionary, target: Dictionary, stats: Dictionary) -> void:
 		"node": node, "trail": trail, "target": target, "from_tower": tower.id,
 		"damage": float(stats.damage), "splash": float(stats.splash),
 		"slow": float(stats.slow), "slow_time": float(stats.slow_time),
+		"pierce": bool(stats.get("pierce", false)),
 		"speed": 430.0 if tower.id == "cannon" else 560.0,
 		"history": [from],
 	})
@@ -874,6 +1356,7 @@ func _update_projectiles(dt: float) -> void:
 
 func _projectile_hit(projectile: Dictionary, target: Dictionary, pos: Vector2) -> void:
 	if float(projectile.splash) > 0.0:
+		sound.play("explosion")
 		_burst(pos, Color(1.0, 0.62, 0.25), 30, 240.0)
 		_ring(pos, float(projectile.splash), Color(1.0, 0.7, 0.3, 0.8))
 		shake = maxf(shake, 2.5)
@@ -883,14 +1366,17 @@ func _projectile_hit(projectile: Dictionary, target: Dictionary, pos: Vector2) -
 			if (enemy.node as Node2D).position.distance_to(pos) <= float(projectile.splash):
 				damage_enemy(enemy, float(projectile.damage), str(projectile.from_tower))
 	elif float(projectile.slow) > 0.0:
+		sound.play("hit")
 		_burst(pos, Color(0.6, 0.9, 1.0), 18, 170.0)
 		_ring(pos, 44.0, Color(0.6, 0.9, 1.0, 0.85))
 		target.slow_timer = float(projectile.slow_time)
 		target.slow_factor = float(projectile.slow)
 		damage_enemy(target, float(projectile.damage), str(projectile.from_tower))
 	else:
+		sound.play("hit")
 		_burst(pos, Color(1.0, 0.9, 0.6), 7, 130.0)
-		damage_enemy(target, float(projectile.damage), str(projectile.from_tower))
+		damage_enemy(target, float(projectile.damage), str(projectile.from_tower),
+			bool(projectile.get("pierce", false)))
 
 func _lightning_strike(tower: Dictionary, first: Dictionary, stats: Dictionary) -> void:
 	var data: Dictionary = Data.TOWERS[tower.id]
@@ -917,6 +1403,8 @@ func _lightning_strike(tower: Dictionary, first: Dictionary, stats: Dictionary) 
 		var end := (enemy.node as Node2D).position + Vector2(0, -40)
 		points.append_array(_jagged_points(points[points.size() - 1], end))
 		_burst(end, Color(0.8, 0.6, 1.0), 12, 180.0)
+		if float(stats.get("stun", 0.0)) > 0.0:
+			enemy.stun_timer = maxf(float(enemy.get("stun_timer", 0.0)), float(stats.stun))
 		damage_enemy(enemy, damage, "bolt")
 		damage *= 0.7
 	for width_color in [[7.0, Color(0.65, 0.4, 1.0, 0.55)], [3.0, Color(1, 1, 1, 0.95)]]:
@@ -943,11 +1431,11 @@ func _jagged_points(a: Vector2, b: Vector2) -> PackedVector2Array:
 		points.append(a.lerp(b, t) + perpendicular * offset)
 	return points
 
-func damage_enemy(enemy: Dictionary, amount: float, source: String) -> void:
+func damage_enemy(enemy: Dictionary, amount: float, source: String, pierce: bool = false) -> void:
 	if bool(enemy.dead):
 		return
 	var dealt := amount
-	if bool(enemy.armored) and source == "archer":
+	if bool(enemy.armored) and source == "archer" and not pierce:
 		dealt *= 0.5
 	enemy.hp = float(enemy.hp) - dealt
 	enemy.flash = 1.0
@@ -963,6 +1451,7 @@ func damage_enemy(enemy: Dictionary, amount: float, source: String) -> void:
 func _kill_enemy(enemy: Dictionary) -> void:
 	enemy.dead = true
 	gold += int(enemy.reward)
+	sound.play("boss_die" if enemy.kind == "boss" else "enemy_die")
 	var node: Node2D = enemy.node
 	var pos := node.position
 	_burst(pos + Vector2(0, -34), Color(0.65, 0.95, 0.45) if enemy.kind == "slime" else Color(1.0, 0.8, 0.4),
@@ -1005,11 +1494,17 @@ func _animate_entities(dt: float) -> void:
 		enemy.flash = maxf(float(enemy.flash) - dt * 7.0, 0.0)
 		var flash := float(enemy.flash)
 		var tint := Color(1.0 + flash * 1.6, 1.0 + flash * 1.6, 1.0 + flash * 1.6)
-		if float(enemy.slow_timer) > 0.0:
+		if float(enemy.get("stun_timer", 0.0)) > 0.0:
+			tint = Color(1.35, 1.2, 0.55)
+		elif float(enemy.slow_timer) > 0.0:
 			tint = Color(0.65, 0.9, 1.25)
 		sprite.modulate = tint
 	for tower in towers:
 		var node: Node2D = tower.node
+		if node.has_meta("spec_gem"):
+			var gem: Polygon2D = node.get_meta("spec_gem")
+			gem.position.y = float(node.get_meta("spec_gem_base_y")) \
+				+ sin(time * 2.6 + float(tower.phase)) * 3.0
 		if node.has_meta("glow"):
 			var glow: Sprite2D = node.get_meta("glow")
 			var pulse := 0.88 + sin(time * 3.2 + float(tower.phase)) * 0.16
@@ -1081,6 +1576,7 @@ func _on_card_input(event: InputEvent, id: String) -> void:
 	if not pressed or game_over or paused:
 		return
 	if gold < int(Data.TOWERS[id].cost):
+		sound.play("error")
 		_show_message("Za mało złota na: %s." % Data.TOWERS[id].label)
 		return
 	selected_tower_id = id
@@ -1090,7 +1586,7 @@ func _on_card_input(event: InputEvent, id: String) -> void:
 	_update_hud()
 
 func _unhandled_input(event: InputEvent) -> void:
-	if game_over or paused:
+	if in_menu or game_over or paused or choosing_spec:
 		return
 	if event is InputEventMouseMotion and selected_tower_id != "":
 		ghost_pos = _clamp_to_map(event.position)
@@ -1150,6 +1646,7 @@ func _on_confirm_placement() -> void:
 		return
 	var id := selected_tower_id
 	if place_tower(id, ghost_pos):
+		sound.play("place")
 		_show_message("Postawiono: %s." % Data.TOWERS[id].label)
 		if gold >= int(Data.TOWERS[id].cost):
 			_refresh_ghost()
@@ -1180,13 +1677,18 @@ func _refresh_tower_panel() -> void:
 	var data: Dictionary = Data.TOWERS[inspected_tower.id]
 	var level := int(inspected_tower.level)
 	var stats := tower_stats(inspected_tower)
-	tower_panel_label.text = "%s poz. %d  •  obrażenia %.0f" % [data.label, level, float(stats.damage)]
+	var spec: Dictionary = Data.specialization(
+		str(inspected_tower.id), str(inspected_tower.get("specialization", "")))
+	tower_panel_label.text = "%s poz. %d%s  •  obrażenia %.0f" % [
+		data.label, level,
+		" • " + str(spec.name) if not spec.is_empty() else "",
+		float(stats.damage)]
 	if level >= 3:
 		upgrade_button.text = "MAKS. POZIOM"
 		upgrade_button.disabled = true
 	else:
-		var cost := int(round(float(data.cost) * 0.75 * float(level)))
-		upgrade_button.text = "ULEPSZ ● %d" % cost
+		var cost := _upgrade_cost(inspected_tower)
+		upgrade_button.text = ("SPECJALIZACJA ● %d" if level == 2 else "ULEPSZ ● %d") % cost
 		upgrade_button.disabled = gold < cost
 	sell_button.text = "SPRZEDAJ ● %d" % int(float(inspected_tower.invested) * 0.6)
 	tower_panel.visible = true
@@ -1195,12 +1697,18 @@ func _refresh_tower_panel() -> void:
 func _on_upgrade_pressed() -> void:
 	if inspected_tower.is_empty() or int(inspected_tower.level) >= 3:
 		return
-	var cost := int(round(float(Data.TOWERS[inspected_tower.id].cost) * 0.75 * float(inspected_tower.level)))
+	# Poziom 2 → 3 wymaga wyboru specjalizacji (osobny panel).
+	if int(inspected_tower.level) == 2:
+		_open_spec_panel()
+		return
+	var cost := _upgrade_cost(inspected_tower)
 	if gold < cost:
+		sound.play("error")
 		return
 	gold -= cost
 	inspected_tower.invested = int(inspected_tower.invested) + cost
 	inspected_tower.level = int(inspected_tower.level) + 1
+	sound.play("upgrade")
 	var node: Node2D = inspected_tower.node
 	_burst(node.position + Vector2(0, -60), Color(1.0, 0.85, 0.4), 28, 210.0)
 	_ring(node.position, 62.0, Color(1.0, 0.85, 0.4, 0.9))
@@ -1215,6 +1723,7 @@ func _on_upgrade_pressed() -> void:
 func _on_sell_pressed() -> void:
 	if inspected_tower.is_empty():
 		return
+	sound.play("sell")
 	gold += int(float(inspected_tower.invested) * 0.6)
 	(inspected_tower.node as Node).queue_free()
 	towers.erase(inspected_tower)
@@ -1234,7 +1743,79 @@ func _on_pause_pressed() -> void:
 # ------------------------------------------------------------------ demo do screenshotów
 
 func _setup_demo() -> void:
-	if "demo-inspect" in OS.get_cmdline_user_args():
+	var args := OS.get_cmdline_user_args()
+	if "demo-menu-progress" in args or "demo-menu-locked" in args:
+		# Postęp tylko w pamięci na potrzeby screenshotu (bez zapisu).
+		save_game._reset_defaults()
+		if "demo-menu-progress" in args:
+			save_game.record_victory("laka", 13, 240)
+			save_game.record_victory("las", 9, 180)
+		select_map("laka")
+		_refresh_menu_cards()
+		return
+	if "demo-menu" in args:
+		select_map("las" if "demo-menu-las" in args else "laka")
+		return
+	if "demo-spec" in args:
+		start_game("laka")
+		place_tower("archer", Vector2(590, 405), true)
+		place_tower("cannon", Vector2(780, 330), true)
+		place_tower("frost", Vector2(920, 470), true)
+		gold = 320
+		inspected_tower = towers[0]
+		inspected_tower.level = 2
+		_open_spec_panel()
+		_update_hud()
+		return
+	if "demo-specs-grid" in args:
+		# Wszystkie wieże z obiema specjalizacjami (kontrola w powiększeniu).
+		start_game("laka")
+		var spots := [
+			Vector2(400, 480), Vector2(590, 405), Vector2(780, 330), Vector2(1180, 300),
+			Vector2(680, 500), Vector2(920, 470), Vector2(1120, 380), Vector2(1170, 560),
+		]
+		var ids := ["archer", "archer", "cannon", "cannon", "frost", "frost", "bolt", "bolt"]
+		for i in spots.size():
+			if place_tower(ids[i], spots[i], true):
+				var tower: Dictionary = towers[towers.size() - 1]
+				tower.level = 3
+				tower.specialization = "A" if i % 2 == 0 else "B"
+				_apply_spec_gem(tower)
+		_show_message("Specjalizacje: klejnot nad wieżą (A/B).")
+		_update_hud()
+		return
+	if "demo-map2-towers" in args:
+		start_game("las")
+		place_tower("archer", Vector2(620, 300), true)
+		place_tower("cannon", Vector2(760, 320), true)
+		place_tower("frost", Vector2(1030, 385), true)
+		place_tower("bolt", Vector2(1150, 405), true)
+		_show_message("Las — wieże przy drodze w kształcie Z.")
+		_update_hud()
+		return
+	if "demo-map2" in args:
+		start_game("las")
+		place_tower("archer", Vector2(620, 300), true)
+		place_tower("cannon", Vector2(760, 320), true)
+		place_tower("frost", Vector2(1030, 385), true)
+		place_tower("bolt", Vector2(1150, 405), true)
+		wave = 5
+		wave_running = true
+		spawn_enemy("slime", 240.0)
+		spawn_enemy("bat", 430.0)
+		spawn_enemy("orc", 700.0)
+		spawn_enemy("knight", 980.0)
+		spawn_enemy("slime", 1120.0)
+		spawn_enemy("orc", 1300.0)
+		spawn_enemy("bat", 1450.0)
+		spawn_enemy("boss", 1580.0)
+		for tower in towers:
+			tower.timer = 0.05
+		_show_message("Fala 5 nadchodzi!")
+		_update_hud()
+		return
+	start_game("laka")
+	if "demo-inspect" in args:
 		place_tower("archer", Vector2(590, 405), true)
 		place_tower("cannon", Vector2(780, 330), true)
 		place_tower("frost", Vector2(920, 470), true)
@@ -1243,7 +1824,7 @@ func _setup_demo() -> void:
 		_show_message("Piorun — zasięg zbudowanej wieży.")
 		_update_hud()
 		return
-	if "demo-place" in OS.get_cmdline_user_args():
+	if "demo-place" in args:
 		place_tower("archer", Vector2(590, 405), true)
 		place_tower("frost", Vector2(920, 470), true)
 		selected_tower_id = "bolt"
@@ -1256,6 +1837,10 @@ func _setup_demo() -> void:
 	place_tower("cannon", Vector2(780, 330), true)
 	place_tower("frost", Vector2(920, 470), true)
 	place_tower("bolt", Vector2(1120, 380), true)
+	for i in towers.size():
+		towers[i].level = 3
+		towers[i].specialization = "A" if i % 2 == 0 else "B"
+		_apply_spec_gem(towers[i])
 	wave = 4
 	wave_running = true
 	spawn_enemy("slime", 210.0)
@@ -1274,7 +1859,11 @@ func _setup_demo() -> void:
 func _save_demo_screenshot() -> void:
 	for i in 34:
 		await get_tree().process_frame
-	if not ("demo-place" in OS.get_cmdline_user_args()) and not ("demo-inspect" in OS.get_cmdline_user_args()):
+	var args := OS.get_cmdline_user_args()
+	if not ("demo-place" in args) and not ("demo-inspect" in args) \
+			and not ("demo-menu" in args) and not ("demo-map2-towers" in args) \
+			and not ("demo-menu-progress" in args) and not ("demo-menu-locked" in args) \
+			and not ("demo-spec" in args) and not ("demo-specs-grid" in args):
 		for tower in towers:
 			if tower.id == "bolt":
 				for enemy in enemies:
@@ -1290,4 +1879,5 @@ func _save_demo_screenshot() -> void:
 			path = arg.trim_prefix("shot=")
 	image.save_png(path)
 	print("DEMO_SHOT_SAVED ", path, " ", image.get_size())
+	sound.stop_all()
 	get_tree().quit()
