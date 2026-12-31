@@ -1,0 +1,17 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://d3mr4ufs7dxh"
+
+[deps]
+
+files=["res://assets/art/asset-register.category.translation", "res://assets/art/asset-register.description.translation", "res://assets/art/asset-register.source.translation", "res://assets/art/asset-register.license.translation", "res://assets/art/asset-register.credit.translation", "res://assets/art/asset-register.file.translation", "res://assets/art/asset-register.atlas.translation", "res://assets/art/asset-register.modifications.translation", "res://assets/art/asset-register.verification.translation"]
+
+source_file="res://assets/art/asset-register.csv"
+dest_files=["res://assets/art/asset-register.category.translation", "res://assets/art/asset-register.description.translation", "res://assets/art/asset-register.source.translation", "res://assets/art/asset-register.license.translation", "res://assets/art/asset-register.credit.translation", "res://assets/art/asset-register.file.translation", "res://assets/art/asset-register.atlas.translation", "res://assets/art/asset-register.modifications.translation", "res://assets/art/asset-register.verification.translation"]
+
+[params]
+
+compress=true
+delimiter=0

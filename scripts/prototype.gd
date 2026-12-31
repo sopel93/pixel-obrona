@@ -1,0 +1,1293 @@
+extends Node2D
+
+## Pixel Obrona — prototyp „malowane fantasy” (styl A), jedna mapa: Łąka.
+## Scena zbudowana z węzłów: Sprite2D, CPUParticles2D, Line2D i tweenów,
+## zamiast statycznego rysowania w _draw(). Dane balansu: scripts/data.gd.
+
+const Data := preload("res://scripts/data.gd")
+const MAP_TEXTURE := preload("res://assets/painted/map_laka.png")
+const CASTLE_TEXTURE := preload("res://assets/painted/castle.png")
+# Sink każdego budynku z osobna (px poniżej punktu styku z gruntem):
+# podstawa sprite'a ma dotykać ziemi i być w całości widoczna — bez cienia
+# i bez kępy trawy (feedback Wojtka po 0.3.2/0.3.3). Dobrane z powiększeń.
+const BUILDING_SINKS := {
+	"archer": 8.0, "cannon": 6.0, "frost": 8.0, "bolt": 8.0, "castle": 12.0,
+}
+
+# Mapa 1600x720 (20:9, pełny ekran telefonu): oryginalna scena 1280x720
+# wyśrodkowana z offsetem +160 px, boki dorysowane (outpainting).
+const VIEW_SIZE := Vector2(1600, 720)
+const PATH_POINTS: Array[Vector2] = [
+	Vector2(-40, 405), Vector2(290, 405), Vector2(415, 382), Vector2(520, 315),
+	Vector2(625, 238), Vector2(750, 196), Vector2(875, 202), Vector2(965, 272),
+	Vector2(1018, 375), Vector2(1065, 462), Vector2(1185, 490), Vector2(1265, 448),
+	Vector2(1292, 362), Vector2(1318, 322),
+]
+const CASTLE_POS := Vector2(1356, 352)
+const POND_CENTER := Vector2(398, 140)
+const POND_RADII := Vector2(150, 92)
+
+var gold: int = Data.START_GOLD
+var lives: int = Data.START_LIVES
+var wave: int = 0
+var wave_running := false
+var paused := false
+var game_over := false
+var speed := 1.0
+var time := 0.0
+
+var towers: Array[Dictionary] = []
+var enemies: Array[Dictionary] = []
+var projectiles: Array[Dictionary] = []
+var spawn_queue: Array = []
+var spawn_timer := 0.0
+var shake := 0.0
+var damage_labels := 0
+
+var selected_tower_id := ""
+var ghost_pos := Vector2(800, 430)
+var ghost_valid := false
+var inspected_tower: Dictionary = {}
+
+var world: Node2D
+var entities: Node2D
+var fx_layer: Node2D
+var ghost: Node2D
+var ghost_sprite: Sprite2D
+var ghost_range_fill: Polygon2D
+var ghost_range_edge: Line2D
+var ghost_footprint: Line2D
+var ghost_center: Polygon2D
+var inspected_range: Node2D
+var inspected_range_fill: Polygon2D
+var inspected_range_edge: Line2D
+var inspected_footprint: Line2D
+var inspected_center: Polygon2D
+var glow_texture: GradientTexture2D
+var textures: Dictionary = {}
+
+var hud_gold: Label
+var hud_lives: Label
+var hud_wave: Label
+var message_label: Label
+var wave_button: Button
+var speed_button: Button
+var confirm_bar: PanelContainer
+var confirm_label: Label
+var confirm_button: Button
+var tower_panel: PanelContainer
+var tower_panel_label: Label
+var upgrade_button: Button
+var sell_button: Button
+var end_panel: PanelContainer
+var end_label: Label
+var pause_panel: PanelContainer
+var cards: Dictionary = {}
+
+var _segments: Array[Dictionary] = []
+var _path_total := 0.0
+
+func _ready() -> void:
+	_build_path()
+	_load_textures()
+	_build_world()
+	_build_hud()
+	_reset_game()
+	_update_hud()
+	if "demo-shot" in OS.get_cmdline_user_args():
+		_setup_demo()
+		_save_demo_screenshot.call_deferred()
+
+func _load_textures() -> void:
+	for id in Data.TOWERS:
+		textures[id] = load(Data.TOWERS[id].texture)
+	for id in Data.ENEMIES:
+		textures[id] = load(Data.ENEMIES[id].texture)
+	var gradient := Gradient.new()
+	gradient.set_color(0, Color(1, 1, 1, 1))
+	gradient.set_color(1, Color(1, 1, 1, 0))
+	glow_texture = GradientTexture2D.new()
+	glow_texture.gradient = gradient
+	glow_texture.fill = GradientTexture2D.FILL_RADIAL
+	glow_texture.fill_from = Vector2(0.5, 0.5)
+	glow_texture.fill_to = Vector2(1.0, 0.5)
+	glow_texture.width = 128
+	glow_texture.height = 128
+
+func _build_path() -> void:
+	_segments.clear()
+	_path_total = 0.0
+	for i in range(1, PATH_POINTS.size()):
+		var a := PATH_POINTS[i - 1]
+		var b := PATH_POINTS[i]
+		var length := a.distance_to(b)
+		_segments.append({"a": a, "b": b, "start": _path_total, "length": length})
+		_path_total += length
+
+func path_position(distance: float) -> Vector2:
+	var d := clampf(distance, 0.0, _path_total)
+	for seg in _segments:
+		if d <= float(seg.start) + float(seg.length):
+			var t := (d - float(seg.start)) / maxf(float(seg.length), 0.001)
+			return (seg.a as Vector2).lerp(seg.b, t)
+	return PATH_POINTS[PATH_POINTS.size() - 1]
+
+func path_direction(distance: float) -> Vector2:
+	var a := path_position(distance)
+	var b := path_position(minf(distance + 8.0, _path_total))
+	return (b - a).normalized() if a.distance_to(b) > 0.01 else Vector2.RIGHT
+
+func distance_to_path(point: Vector2) -> float:
+	var best := 1e9
+	for seg in _segments:
+		var a: Vector2 = seg.a
+		var b: Vector2 = seg.b
+		var ab := b - a
+		var t := clampf((point - a).dot(ab) / maxf(ab.length_squared(), 0.001), 0.0, 1.0)
+		best = minf(best, point.distance_to(a + ab * t))
+	return best
+
+# ------------------------------------------------------------------ świat
+
+func _build_world() -> void:
+	world = Node2D.new()
+	add_child(world)
+	var bg := Sprite2D.new()
+	bg.texture = MAP_TEXTURE
+	bg.position = VIEW_SIZE * 0.5
+	bg.z_index = -20
+	world.add_child(bg)
+
+	entities = Node2D.new()
+	entities.y_sort_enabled = true
+	world.add_child(entities)
+
+	var castle := _make_sprite(CASTLE_TEXTURE, 218.0, "building", "castle")
+	castle.position = CASTLE_POS
+	entities.add_child(castle)
+
+	fx_layer = Node2D.new()
+	fx_layer.z_index = 40
+	world.add_child(fx_layer)
+
+	_build_ghost()
+
+## Buduje sprite'a uziemionego na pozycji węzła (punkt styku z gruntem
+## i zarazem środek zasięgu wieży). Budynki: tylko płytkie osadzenie
+## sprite'a (sink per budynek), cała podstawa widoczna, BEZ cienia
+## i BEZ kępy trawy. Wrogowie zachowują miękki cień.
+func _building_sink(building_id: String) -> float:
+	return float(BUILDING_SINKS.get(building_id, 8.0))
+
+func _soft_shadow(width: float, height: float, alpha: float) -> Sprite2D:
+	var shadow := Sprite2D.new()
+	shadow.texture = glow_texture
+	shadow.modulate = Color(0.05, 0.10, 0.03, alpha)
+	shadow.scale = Vector2(width / 128.0, height / 128.0)
+	shadow.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	return shadow
+
+func _make_sprite(texture: Texture2D, height: float, style: String = "ground", building_id: String = "") -> Node2D:
+	var root := Node2D.new()
+	var scale_factor := height / float(texture.get_height())
+	var display_width := float(texture.get_width()) * scale_factor
+	var sink := 0.0
+	var shadow: Sprite2D
+	if style == "building":
+		# Bez cienia i bez trawy: samo osadzenie sprite'a na gruncie.
+		sink = _building_sink(building_id)
+	elif style == "flying":
+		# Latający wróg: mniejszy, jaśniejszy cień przesunięty pod nim.
+		shadow = _soft_shadow(display_width * 0.62, height * 0.22, 0.20)
+		shadow.position = Vector2(8, 18)
+		root.add_child(shadow)
+	else:
+		sink = clampf(height * 0.07, 5.0, 11.0)
+		shadow = _soft_shadow(display_width * 0.92, height * 0.26, 0.34)
+		shadow.position = Vector2(display_width * 0.05, 4)
+		root.add_child(shadow)
+	var sprite := Sprite2D.new()
+	sprite.texture = texture
+	sprite.scale = Vector2.ONE * scale_factor
+	var base_y := -height * 0.5 - 14.0 if style == "flying" else -height * 0.5 + sink
+	sprite.position = Vector2(0, base_y)
+	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	root.add_child(sprite)
+	root.set_meta("sprite", sprite)
+	root.set_meta("height", height)
+	root.set_meta("base_scale", scale_factor)
+	root.set_meta("display_width", display_width)
+	root.set_meta("sink", sink)
+	root.set_meta("sprite_base_y", base_y)
+	if shadow:
+		root.set_meta("shadow", shadow)
+	return root
+
+func _ellipse_points(radii: Vector2, steps: int = 28) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	for i in steps:
+		var angle := TAU * float(i) / float(steps)
+		points.append(Vector2(cos(angle) * radii.x, sin(angle) * radii.y))
+	return points
+
+func _circle_points(radius: float, steps: int = 96) -> PackedVector2Array:
+	return _ellipse_points(Vector2(radius, radius), steps)
+
+func _build_ghost() -> void:
+	ghost = Node2D.new()
+	ghost.z_index = -5
+	ghost.visible = false
+	world.add_child(ghost)
+	ghost_range_fill = Polygon2D.new()
+	ghost_range_fill.color = Color(1.0, 0.9, 0.45, 0.10)
+	ghost.add_child(ghost_range_fill)
+	ghost_range_edge = Line2D.new()
+	ghost_range_edge.width = 3.0
+	ghost_range_edge.default_color = Color(1.0, 0.9, 0.45, 0.85)
+	ghost_range_edge.closed = true
+	ghost_range_edge.antialiased = true
+	ghost.add_child(ghost_range_edge)
+	ghost_sprite = Sprite2D.new()
+	ghost_sprite.modulate = Color(1, 1, 1, 0.82)
+	ghost.add_child(ghost_sprite)
+	# Pierścień podstawy i znacznik środka nad sprite'em: widać centrum zasięgu.
+	ghost_footprint = Line2D.new()
+	ghost_footprint.width = 3.0
+	ghost_footprint.default_color = Color(1.0, 0.92, 0.55, 0.95)
+	ghost_footprint.closed = true
+	ghost_footprint.antialiased = true
+	ghost_footprint.z_index = 50
+	ghost.add_child(ghost_footprint)
+	ghost_center = Polygon2D.new()
+	ghost_center.polygon = _circle_points(6.0, 24)
+	ghost_center.color = Color(1.0, 0.92, 0.55, 0.98)
+	ghost_center.z_index = 51
+	ghost.add_child(ghost_center)
+	_build_inspected_range()
+
+## Okrąg zasięgu zbudowanej wieży: idealnie okrągły (ten sam promień
+## w każdą stronę), wyśrodkowany na podstawie wieży.
+func _build_inspected_range() -> void:
+	inspected_range = Node2D.new()
+	inspected_range.z_index = -4
+	inspected_range.visible = false
+	world.add_child(inspected_range)
+	inspected_range_fill = Polygon2D.new()
+	inspected_range_fill.color = Color(1.0, 0.85, 0.4, 0.12)
+	inspected_range.add_child(inspected_range_fill)
+	inspected_range_edge = Line2D.new()
+	inspected_range_edge.width = 3.5
+	inspected_range_edge.default_color = Color(1.0, 0.88, 0.45, 0.95)
+	inspected_range_edge.closed = true
+	inspected_range_edge.antialiased = true
+	inspected_range.add_child(inspected_range_edge)
+	inspected_footprint = Line2D.new()
+	inspected_footprint.width = 3.5
+	inspected_footprint.default_color = Color(1.0, 0.88, 0.45, 0.98)
+	inspected_footprint.closed = true
+	inspected_footprint.antialiased = true
+	inspected_footprint.z_index = 50
+	inspected_range.add_child(inspected_footprint)
+	inspected_center = Polygon2D.new()
+	inspected_center.polygon = _circle_points(6.0, 24)
+	inspected_center.color = Color(1.0, 0.88, 0.45, 0.98)
+	inspected_center.z_index = 51
+	inspected_range.add_child(inspected_center)
+
+func _refresh_inspected_range() -> void:
+	if inspected_tower.is_empty():
+		inspected_range.visible = false
+		return
+	var radius := float(tower_stats(inspected_tower).range)
+	inspected_range.position = inspected_tower.position
+	inspected_range_fill.polygon = _circle_points(radius)
+	inspected_range_edge.points = _circle_points(radius)
+	var node: Node2D = inspected_tower.node
+	var footprint := Vector2(float(node.get_meta("display_width")) * 0.52,
+		maxf(14.0, float(node.get_meta("height")) * 0.135))
+	inspected_footprint.points = _ellipse_points(footprint, 48)
+	inspected_footprint.position = Vector2(0, 4)
+	inspected_range.visible = true
+
+func _close_tower_panel() -> void:
+	inspected_tower = {}
+	tower_panel.visible = false
+	if inspected_range:
+		inspected_range.visible = false
+
+# ------------------------------------------------------------------ HUD
+
+func _panel_style(bg: Color, border: Color, radius: int = 14, border_width: int = 3) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = bg
+	style.border_color = border
+	style.set_border_width_all(border_width)
+	style.set_corner_radius_all(radius)
+	style.shadow_color = Color(0, 0, 0, 0.45)
+	style.shadow_size = 6
+	style.shadow_offset = Vector2(0, 3)
+	style.content_margin_left = 14
+	style.content_margin_right = 14
+	style.content_margin_top = 8
+	style.content_margin_bottom = 8
+	return style
+
+func _make_label(text: String, size: int, color: Color = Color(1, 0.96, 0.86)) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", size)
+	label.add_theme_color_override("font_color", color)
+	label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+	label.add_theme_constant_override("shadow_offset_x", 2)
+	label.add_theme_constant_override("shadow_offset_y", 2)
+	return label
+
+func _make_button(text: String, size: int = 22) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.add_theme_font_size_override("font_size", size)
+	button.add_theme_color_override("font_color", Color(1, 0.96, 0.86))
+	button.add_theme_color_override("font_hover_color", Color.WHITE)
+	button.add_theme_color_override("font_disabled_color", Color(0.75, 0.72, 0.65))
+	button.add_theme_stylebox_override("normal", _panel_style(Color(0.23, 0.16, 0.10, 0.95), Color(0.85, 0.65, 0.30)))
+	button.add_theme_stylebox_override("hover", _panel_style(Color(0.34, 0.23, 0.13, 0.98), Color(1.0, 0.8, 0.4)))
+	button.add_theme_stylebox_override("pressed", _panel_style(Color(0.16, 0.11, 0.07, 0.98), Color(1.0, 0.8, 0.4)))
+	button.add_theme_stylebox_override("disabled", _panel_style(Color(0.18, 0.16, 0.14, 0.85), Color(0.45, 0.4, 0.32)))
+	return button
+
+func _build_hud() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+
+	var top := PanelContainer.new()
+	top.position = Vector2(14, 12)
+	top.add_theme_stylebox_override("panel", _panel_style(Color(0.13, 0.10, 0.07, 0.88), Color(0.85, 0.65, 0.30)))
+	layer.add_child(top)
+	var top_row := HBoxContainer.new()
+	top_row.add_theme_constant_override("separation", 22)
+	top.add_child(top_row)
+	hud_lives = _make_label("♥ 15", 26, Color(1, 0.55, 0.5))
+	hud_gold = _make_label("● 160", 26, Color(1, 0.84, 0.35))
+	hud_wave = _make_label("FALA 0/8", 26)
+	top_row.add_child(hud_lives)
+	top_row.add_child(hud_gold)
+	top_row.add_child(hud_wave)
+
+	var title := _make_label("ŁĄKA", 30, Color(1, 0.9, 0.6))
+	title.position = Vector2(700, 14)
+	title.size = Vector2(200, 40)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	layer.add_child(title)
+
+	speed_button = _make_button("x1", 22)
+	speed_button.position = Vector2(1428, 12)
+	speed_button.custom_minimum_size = Vector2(64, 48)
+	speed_button.pressed.connect(_on_speed_pressed)
+	layer.add_child(speed_button)
+	var pause_button := _make_button("❚❚", 20)
+	pause_button.position = Vector2(1504, 12)
+	pause_button.custom_minimum_size = Vector2(64, 48)
+	pause_button.pressed.connect(_on_pause_pressed)
+	layer.add_child(pause_button)
+
+	message_label = _make_label("", 21)
+	message_label.position = Vector2(500, 62)
+	message_label.size = Vector2(600, 30)
+	message_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	layer.add_child(message_label)
+
+	_build_cards(layer)
+	_build_confirm_bar(layer)
+	_build_tower_panel(layer)
+	_build_overlays(layer)
+
+func _build_cards(layer: CanvasLayer) -> void:
+	var bar := HBoxContainer.new()
+	bar.position = Vector2(533, 604)
+	bar.add_theme_constant_override("separation", 10)
+	layer.add_child(bar)
+	for id in ["archer", "cannon", "frost", "bolt"]:
+		var data: Dictionary = Data.TOWERS[id]
+		var card := PanelContainer.new()
+		card.custom_minimum_size = Vector2(126, 104)
+		card.mouse_filter = Control.MOUSE_FILTER_STOP
+		card.add_theme_stylebox_override("panel", _panel_style(Color(0.16, 0.12, 0.08, 0.92), Color(0.85, 0.65, 0.30)))
+		var column := VBoxContainer.new()
+		column.add_theme_constant_override("separation", 0)
+		column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(column)
+		var icon := TextureRect.new()
+		icon.texture = textures[id]
+		icon.custom_minimum_size = Vector2(0, 58)
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		column.add_child(icon)
+		var name_label := _make_label(str(data.label), 19)
+		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		column.add_child(name_label)
+		var cost_label := _make_label("● %d" % int(data.cost), 18, Color(1, 0.84, 0.35))
+		cost_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cost_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		column.add_child(cost_label)
+		card.gui_input.connect(_on_card_input.bind(id))
+		bar.add_child(card)
+		cards[id] = card
+
+	wave_button = _make_button("▶ FALA 1", 26)
+	wave_button.position = Vector2(1402, 620)
+	wave_button.custom_minimum_size = Vector2(168, 76)
+	wave_button.add_theme_stylebox_override("normal", _panel_style(Color(0.16, 0.42, 0.18, 0.97), Color(0.65, 0.95, 0.45), 16, 3))
+	wave_button.add_theme_stylebox_override("hover", _panel_style(Color(0.22, 0.55, 0.23, 0.98), Color(0.8, 1.0, 0.55), 16, 3))
+	wave_button.pressed.connect(start_wave)
+	layer.add_child(wave_button)
+
+func _build_confirm_bar(layer: CanvasLayer) -> void:
+	confirm_bar = PanelContainer.new()
+	confirm_bar.position = Vector2(560, 532)
+	confirm_bar.visible = false
+	confirm_bar.add_theme_stylebox_override("panel", _panel_style(Color(0.13, 0.10, 0.07, 0.94), Color(0.85, 0.65, 0.30)))
+	layer.add_child(confirm_bar)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	confirm_bar.add_child(row)
+	confirm_label = _make_label("", 21)
+	row.add_child(confirm_label)
+	confirm_button = _make_button("POSTAW", 21)
+	confirm_button.pressed.connect(_on_confirm_placement)
+	row.add_child(confirm_button)
+	var cancel := _make_button("ANULUJ", 21)
+	cancel.pressed.connect(_cancel_placement)
+	row.add_child(cancel)
+
+func _build_tower_panel(layer: CanvasLayer) -> void:
+	tower_panel = PanelContainer.new()
+	tower_panel.position = Vector2(560, 532)
+	tower_panel.visible = false
+	tower_panel.add_theme_stylebox_override("panel", _panel_style(Color(0.13, 0.10, 0.07, 0.94), Color(0.85, 0.65, 0.30)))
+	layer.add_child(tower_panel)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	tower_panel.add_child(row)
+	tower_panel_label = _make_label("", 21)
+	row.add_child(tower_panel_label)
+	upgrade_button = _make_button("ULEPSZ", 21)
+	upgrade_button.pressed.connect(_on_upgrade_pressed)
+	row.add_child(upgrade_button)
+	sell_button = _make_button("SPRZEDAJ", 21)
+	sell_button.pressed.connect(_on_sell_pressed)
+	row.add_child(sell_button)
+	var close := _make_button("✕", 21)
+	close.pressed.connect(_close_tower_panel)
+	row.add_child(close)
+
+func _build_overlays(layer: CanvasLayer) -> void:
+	end_panel = PanelContainer.new()
+	end_panel.position = Vector2(550, 240)
+	end_panel.custom_minimum_size = Vector2(500, 220)
+	end_panel.visible = false
+	end_panel.add_theme_stylebox_override("panel", _panel_style(Color(0.13, 0.10, 0.07, 0.96), Color(0.85, 0.65, 0.30), 20, 4))
+	layer.add_child(end_panel)
+	var end_column := VBoxContainer.new()
+	end_column.alignment = BoxContainer.ALIGNMENT_CENTER
+	end_column.add_theme_constant_override("separation", 22)
+	end_panel.add_child(end_column)
+	end_label = _make_label("", 34, Color(1, 0.88, 0.5))
+	end_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	end_column.add_child(end_label)
+	var restart := _make_button("ZAGRAJ PONOWNIE", 24)
+	restart.pressed.connect(_reset_game)
+	end_column.add_child(restart)
+
+	pause_panel = PanelContainer.new()
+	pause_panel.position = Vector2(600, 250)
+	pause_panel.custom_minimum_size = Vector2(400, 200)
+	pause_panel.visible = false
+	pause_panel.add_theme_stylebox_override("panel", _panel_style(Color(0.13, 0.10, 0.07, 0.96), Color(0.85, 0.65, 0.30), 20, 4))
+	layer.add_child(pause_panel)
+	var pause_column := VBoxContainer.new()
+	pause_column.alignment = BoxContainer.ALIGNMENT_CENTER
+	pause_column.add_theme_constant_override("separation", 18)
+	pause_panel.add_child(pause_column)
+	var pause_title := _make_label("PAUZA", 34, Color(1, 0.88, 0.5))
+	pause_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pause_column.add_child(pause_title)
+	var resume := _make_button("WZNÓW", 24)
+	resume.pressed.connect(_on_pause_pressed)
+	pause_column.add_child(resume)
+	var restart2 := _make_button("OD NOWA", 24)
+	restart2.pressed.connect(func() -> void: paused = false; pause_panel.visible = false; _reset_game())
+	pause_column.add_child(restart2)
+
+# ------------------------------------------------------------------ gra
+
+func _reset_game() -> void:
+	for tower in towers:
+		(tower.node as Node).queue_free()
+	for enemy in enemies:
+		(enemy.node as Node).queue_free()
+	for projectile in projectiles:
+		(projectile.node as Node).queue_free()
+	towers.clear()
+	enemies.clear()
+	projectiles.clear()
+	spawn_queue.clear()
+	gold = Data.START_GOLD
+	lives = Data.START_LIVES
+	wave = 0
+	wave_running = false
+	game_over = false
+	paused = false
+	speed = 1.0
+	selected_tower_id = ""
+	inspected_tower = {}
+	if is_node_ready():
+		end_panel.visible = false
+		pause_panel.visible = false
+		confirm_bar.visible = false
+		tower_panel.visible = false
+		ghost.visible = false
+		if inspected_range:
+			inspected_range.visible = false
+		speed_button.text = "x1"
+		_show_message("Wybierz wieżę i postaw ją przy drodze.")
+		_update_hud()
+
+func _show_message(text: String) -> void:
+	if message_label:
+		message_label.text = text
+
+func _update_hud() -> void:
+	if not hud_gold:
+		return
+	hud_lives.text = "♥ %d" % lives
+	hud_gold.text = "● %d" % gold
+	hud_wave.text = "FALA %d/%d" % [wave, Data.WAVES.size()]
+	if game_over:
+		wave_button.text = "KONIEC"
+		wave_button.disabled = true
+	elif wave_running:
+		wave_button.text = "FALA TRWA…"
+		wave_button.disabled = true
+	elif wave >= Data.WAVES.size():
+		wave_button.text = "WYGRANA"
+		wave_button.disabled = true
+	else:
+		wave_button.text = "▶ FALA %d" % (wave + 1)
+		wave_button.disabled = false
+	for id in cards:
+		var card: PanelContainer = cards[id]
+		var affordable := gold >= int(Data.TOWERS[id].cost)
+		var border := Color(1.0, 0.85, 0.35) if id == selected_tower_id else Color(0.85, 0.65, 0.30)
+		card.add_theme_stylebox_override("panel", _panel_style(
+			Color(0.24, 0.18, 0.10, 0.96) if id == selected_tower_id else Color(0.16, 0.12, 0.08, 0.92),
+			border, 14, 4 if id == selected_tower_id else 3))
+		card.modulate = Color.WHITE if affordable else Color(0.55, 0.55, 0.55)
+
+func _process(delta: float) -> void:
+	if paused or game_over:
+		return
+	_update_game(minf(delta, 0.05) * speed)
+
+func _update_game(dt: float) -> void:
+	time += dt
+	_update_spawning(dt)
+	_update_enemies(dt)
+	_update_towers(dt)
+	_update_projectiles(dt)
+	_animate_entities(dt)
+	_check_wave_end()
+	if shake > 0.01:
+		shake = maxf(shake - dt * 26.0, 0.0)
+		world.position = Vector2(randf_range(-shake, shake), randf_range(-shake, shake))
+	else:
+		world.position = Vector2.ZERO
+
+func start_wave() -> void:
+	if wave_running or game_over or wave >= Data.WAVES.size():
+		return
+	wave += 1
+	spawn_queue = Data.wave_queue(wave)
+	spawn_timer = 0.2
+	wave_running = true
+	_show_message("Fala %d nadchodzi!" % wave)
+	_update_hud()
+
+func _update_spawning(dt: float) -> void:
+	if not wave_running or spawn_queue.is_empty():
+		return
+	spawn_timer -= dt
+	if spawn_timer <= 0.0:
+		spawn_enemy(str(spawn_queue.pop_front()), 0.0)
+		spawn_timer = Data.SPAWN_INTERVAL
+
+func spawn_enemy(kind: String, distance: float) -> Dictionary:
+	var data: Dictionary = Data.ENEMIES[kind]
+	var hp := float(data.hp) * Data.wave_hp_multiplier(maxi(wave, 1))
+	var node := _make_sprite(textures[kind], float(data.height), "flying" if bool(data.flying) else "ground")
+	node.position = path_position(distance)
+	entities.add_child(node)
+	var bar_width := clampf(float(data.height) * 0.58, 36.0, 76.0)
+	var bar_bg := Polygon2D.new()
+	bar_bg.polygon = PackedVector2Array([
+		Vector2(-bar_width / 2, -3), Vector2(bar_width / 2, -3),
+		Vector2(bar_width / 2, 3), Vector2(-bar_width / 2, 3)])
+	bar_bg.color = Color(0.08, 0.06, 0.05, 0.85)
+	bar_bg.position = Vector2(0, -float(data.height) - 12.0)
+	node.add_child(bar_bg)
+	var bar_fg := Polygon2D.new()
+	bar_fg.polygon = bar_bg.polygon
+	bar_fg.color = Color(0.35, 0.9, 0.35)
+	bar_fg.position = bar_bg.position
+	node.add_child(bar_fg)
+	var enemy := {
+		"kind": kind, "hp": hp, "max_hp": hp, "distance": distance,
+		"speed": float(data.speed), "reward": int(data.reward),
+		"flying": bool(data.flying), "armored": bool(data.armored),
+		"lives": int(data.lives), "node": node, "bar": bar_fg,
+		"bar_width": bar_width, "slow_timer": 0.0, "slow_factor": 0.0,
+		"flash": 0.0, "phase": randf() * TAU, "dead": false,
+	}
+	enemies.append(enemy)
+	return enemy
+
+func _update_enemies(dt: float) -> void:
+	for enemy in enemies.duplicate():
+		if bool(enemy.dead):
+			continue
+		enemy.slow_timer = maxf(float(enemy.slow_timer) - dt, 0.0)
+		var factor := 1.0 - (float(enemy.slow_factor) if float(enemy.slow_timer) > 0.0 else 0.0)
+		enemy.distance = float(enemy.distance) + float(enemy.speed) * factor * dt
+		if float(enemy.distance) >= _path_total:
+			_enemy_escaped(enemy)
+			continue
+		(enemy.node as Node2D).position = path_position(float(enemy.distance))
+
+func _enemy_escaped(enemy: Dictionary) -> void:
+	enemy.dead = true
+	lives -= int(enemy.lives)
+	shake = 9.0 if enemy.kind == "boss" else 5.0
+	_burst(path_position(_path_total), Color(1, 0.4, 0.3), 26, 190.0)
+	_show_message("%s dotarł do zamku! -%d ♥" % [Data.ENEMIES[enemy.kind].label, int(enemy.lives)])
+	(enemy.node as Node).queue_free()
+	enemies.erase(enemy)
+	if lives <= 0:
+		lives = 0
+		_end_game(false)
+	_update_hud()
+
+func _check_wave_end() -> void:
+	if not wave_running or not spawn_queue.is_empty() or not enemies.is_empty() or game_over:
+		return
+	wave_running = false
+	var bonus := 20 + wave * 4
+	gold += bonus
+	if wave >= Data.WAVES.size():
+		_end_game(true)
+	else:
+		_show_message("Fala %d odparta! Bonus +%d ●" % [wave, bonus])
+	_update_hud()
+
+func _end_game(won: bool) -> void:
+	game_over = true
+	end_label.text = "ZWYCIĘSTWO!\nZamek ocalał." if won else "ZAMEK UPADŁ\nSpróbuj ponownie."
+	end_panel.visible = true
+	if won:
+		for i in 5:
+			_burst(Vector2(380 + i * 210, 220 + (i % 2) * 120),
+				Color.from_hsv(randf(), 0.75, 1.0), 34, 260.0)
+	_update_hud()
+
+# ------------------------------------------------------------------ wieże
+
+func placement_error(pos: Vector2) -> String:
+	if pos.x < 56 or pos.x > 1480 or pos.y < 96 or pos.y > 588:
+		return "Poza mapą"
+	if distance_to_path(pos) < 58.0:
+		return "Za blisko drogi"
+	var pond_delta := (pos - POND_CENTER) / POND_RADII
+	if pond_delta.length() < 1.0:
+		return "Tu jest staw"
+	if pos.distance_to(CASTLE_POS) < 120.0:
+		return "Za blisko zamku"
+	for tower in towers:
+		if pos.distance_to(tower.position) < 78.0:
+			return "Miejsce zajęte"
+	return ""
+
+func place_tower(id: String, pos: Vector2, free: bool = false) -> bool:
+	var data: Dictionary = Data.TOWERS[id]
+	if not free and gold < int(data.cost):
+		return false
+	if placement_error(pos) != "":
+		return false
+	if not free:
+		gold -= int(data.cost)
+	var node := _make_sprite(textures[id], float(data.height), "building", id)
+	node.position = pos
+	entities.add_child(node)
+	# Kryształy Mrozu i Pioruna dostają pulsującą poświatę.
+	if id == "frost" or id == "bolt":
+		var glow := Sprite2D.new()
+		glow.texture = glow_texture
+		glow.modulate = Color(0.45, 0.85, 1.0, 0.4) if id == "frost" else Color(0.75, 0.5, 1.0, 0.4)
+		glow.scale = Vector2.ONE * 0.95
+		glow.position = Vector2(0, -float(data.height) * 0.84 + float(node.get_meta("sink")))
+		glow.z_index = -1
+		var material := CanvasItemMaterial.new()
+		material.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+		glow.material = material
+		node.add_child(glow)
+		node.set_meta("glow", glow)
+	towers.append({
+		"id": id, "position": pos, "node": node, "level": 1,
+		"timer": 0.25, "invested": int(data.cost), "phase": randf() * TAU,
+	})
+	_burst(pos + Vector2(0, -10), Color(0.9, 0.8, 0.55), 16, 130.0)
+	_update_hud()
+	return true
+
+func tower_stats(tower: Dictionary) -> Dictionary:
+	var data: Dictionary = Data.TOWERS[tower.id]
+	var level := int(tower.level)
+	return {
+		"damage": float(data.damage) * (1.0 + 0.65 * float(level - 1)),
+		"cooldown": float(data.cooldown) * (1.0 - 0.08 * float(level - 1)),
+		"range": float(data.range) + 13.0 * float(level - 1),
+		"splash": float(data.splash), "chain": int(data.chain),
+		"slow": float(data.slow), "slow_time": float(data.slow_time),
+		"can_hit_flying": bool(data.can_hit_flying),
+	}
+
+func _update_towers(dt: float) -> void:
+	for tower in towers:
+		tower.timer = float(tower.timer) - dt
+		if float(tower.timer) > 0.0:
+			continue
+		var stats := tower_stats(tower)
+		var target: Dictionary = {}
+		var best_distance := -1.0
+		for enemy in enemies:
+			if bool(enemy.dead):
+				continue
+			if bool(enemy.flying) and not bool(stats.can_hit_flying):
+				continue
+			var enemy_pos := (enemy.node as Node2D).position
+			if (tower.position as Vector2).distance_to(enemy_pos) <= float(stats.range) \
+					and float(enemy.distance) > best_distance:
+				best_distance = float(enemy.distance)
+				target = enemy
+		if not target.is_empty():
+			_fire(tower, target, stats)
+			tower.timer = float(stats.cooldown)
+
+func _fire(tower: Dictionary, target: Dictionary, stats: Dictionary) -> void:
+	var data: Dictionary = Data.TOWERS[tower.id]
+	var from: Vector2 = tower.position + Vector2(0, -float(data.height) * 0.84 + float((tower.node as Node2D).get_meta("sink")))
+	_recoil(tower, target)
+	_muzzle_flash(from, data.projectile_color)
+	if int(stats.chain) > 0:
+		_lightning_strike(tower, target, stats)
+		return
+	var node := Node2D.new()
+	node.position = from
+	node.z_index = 30
+	world.add_child(node)
+	var head := Sprite2D.new()
+	head.texture = glow_texture
+	head.modulate = data.projectile_color
+	head.scale = Vector2.ONE * (0.42 if tower.id == "cannon" else 0.3)
+	node.add_child(head)
+	var core := Polygon2D.new()
+	core.polygon = _circle_points(7.0 if tower.id == "cannon" else 4.5, 16)
+	core.color = Color(0.12, 0.12, 0.14) if tower.id == "cannon" else Color.WHITE
+	node.add_child(core)
+	var trail := Line2D.new()
+	trail.width = 5.0 if tower.id == "cannon" else 3.5
+	trail.default_color = Color(data.projectile_color, 0.55)
+	trail.antialiased = true
+	trail.z_index = -1
+	node.add_child(trail)
+	projectiles.append({
+		"node": node, "trail": trail, "target": target, "from_tower": tower.id,
+		"damage": float(stats.damage), "splash": float(stats.splash),
+		"slow": float(stats.slow), "slow_time": float(stats.slow_time),
+		"speed": 430.0 if tower.id == "cannon" else 560.0,
+		"history": [from],
+	})
+
+func _recoil(tower: Dictionary, target: Dictionary) -> void:
+	var node: Node2D = tower.node
+	var sprite: Sprite2D = node.get_meta("sprite")
+	var target_pos := (target.node as Node2D).position
+	sprite.flip_h = target_pos.x < (tower.position as Vector2).x
+	var dir := (target_pos - (tower.position as Vector2)).normalized()
+	var height := float(node.get_meta("height"))
+	var base_pos := Vector2(0, float(node.get_meta("sprite_base_y")))
+	var tween := create_tween()
+	tween.tween_property(sprite, "position", base_pos - dir * 7.0, 0.06)
+	tween.tween_property(sprite, "position", base_pos, 0.16) \
+		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+func _muzzle_flash(pos: Vector2, color: Color) -> void:
+	var flash := Sprite2D.new()
+	flash.texture = glow_texture
+	flash.modulate = Color(color, 0.9)
+	flash.position = pos
+	flash.scale = Vector2.ONE * 0.25
+	var material := CanvasItemMaterial.new()
+	material.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	flash.material = material
+	fx_layer.add_child(flash)
+	var tween := create_tween()
+	tween.set_parallel(true)
+	tween.tween_property(flash, "scale", Vector2.ONE * 0.55, 0.12)
+	tween.tween_property(flash, "modulate:a", 0.0, 0.14)
+	tween.chain().tween_callback(flash.queue_free)
+
+func _update_projectiles(dt: float) -> void:
+	for projectile in projectiles.duplicate():
+		var target: Dictionary = projectile.target
+		var node: Node2D = projectile.node
+		if target.is_empty() or bool(target.get("dead", true)):
+			node.queue_free()
+			projectiles.erase(projectile)
+			continue
+		var target_pos := (target.node as Node2D).position + Vector2(0, -34)
+		var to_target := target_pos - node.position
+		var step := float(projectile.speed) * dt
+		if to_target.length() <= step + 6.0:
+			_projectile_hit(projectile, target, target_pos)
+			node.queue_free()
+			projectiles.erase(projectile)
+			continue
+		node.position += to_target.normalized() * step
+		var history: Array = projectile.history
+		history.push_front(node.position)
+		if history.size() > 9:
+			history.pop_back()
+		var trail: Line2D = projectile.trail
+		trail.clear_points()
+		for point in history:
+			trail.add_point(node.to_local(point))
+
+func _projectile_hit(projectile: Dictionary, target: Dictionary, pos: Vector2) -> void:
+	if float(projectile.splash) > 0.0:
+		_burst(pos, Color(1.0, 0.62, 0.25), 30, 240.0)
+		_ring(pos, float(projectile.splash), Color(1.0, 0.7, 0.3, 0.8))
+		shake = maxf(shake, 2.5)
+		for enemy in enemies.duplicate():
+			if bool(enemy.dead) or bool(enemy.flying):
+				continue
+			if (enemy.node as Node2D).position.distance_to(pos) <= float(projectile.splash):
+				damage_enemy(enemy, float(projectile.damage), str(projectile.from_tower))
+	elif float(projectile.slow) > 0.0:
+		_burst(pos, Color(0.6, 0.9, 1.0), 18, 170.0)
+		_ring(pos, 44.0, Color(0.6, 0.9, 1.0, 0.85))
+		target.slow_timer = float(projectile.slow_time)
+		target.slow_factor = float(projectile.slow)
+		damage_enemy(target, float(projectile.damage), str(projectile.from_tower))
+	else:
+		_burst(pos, Color(1.0, 0.9, 0.6), 7, 130.0)
+		damage_enemy(target, float(projectile.damage), str(projectile.from_tower))
+
+func _lightning_strike(tower: Dictionary, first: Dictionary, stats: Dictionary) -> void:
+	var data: Dictionary = Data.TOWERS[tower.id]
+	var from: Vector2 = tower.position + Vector2(0, -float(data.height) * 0.78)
+	var chain: Array[Dictionary] = [first]
+	var current := first
+	while chain.size() < int(stats.chain):
+		var next: Dictionary = {}
+		var best := 150.0
+		for enemy in enemies:
+			if bool(enemy.dead) or enemy in chain:
+				continue
+			var dist := (enemy.node as Node2D).position.distance_to((current.node as Node2D).position)
+			if dist < best:
+				best = dist
+				next = enemy
+		if next.is_empty():
+			break
+		chain.append(next)
+		current = next
+	var points := PackedVector2Array([from])
+	var damage := float(stats.damage)
+	for enemy in chain:
+		var end := (enemy.node as Node2D).position + Vector2(0, -40)
+		points.append_array(_jagged_points(points[points.size() - 1], end))
+		_burst(end, Color(0.8, 0.6, 1.0), 12, 180.0)
+		damage_enemy(enemy, damage, "bolt")
+		damage *= 0.7
+	for width_color in [[7.0, Color(0.65, 0.4, 1.0, 0.55)], [3.0, Color(1, 1, 1, 0.95)]]:
+		var line := Line2D.new()
+		line.points = points
+		line.width = float(width_color[0])
+		line.default_color = width_color[1]
+		line.antialiased = true
+		var material := CanvasItemMaterial.new()
+		material.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+		line.material = material
+		fx_layer.add_child(line)
+		var tween := create_tween()
+		tween.tween_property(line, "modulate:a", 0.0, 0.22)
+		tween.tween_callback(line.queue_free)
+
+func _jagged_points(a: Vector2, b: Vector2) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	var segments := 7
+	var perpendicular := (b - a).normalized().orthogonal()
+	for i in range(1, segments + 1):
+		var t := float(i) / float(segments)
+		var offset := 0.0 if i == segments else randf_range(-16.0, 16.0)
+		points.append(a.lerp(b, t) + perpendicular * offset)
+	return points
+
+func damage_enemy(enemy: Dictionary, amount: float, source: String) -> void:
+	if bool(enemy.dead):
+		return
+	var dealt := amount
+	if bool(enemy.armored) and source == "archer":
+		dealt *= 0.5
+	enemy.hp = float(enemy.hp) - dealt
+	enemy.flash = 1.0
+	_damage_number((enemy.node as Node2D).position + Vector2(0, -float(Data.ENEMIES[enemy.kind].height) - 22.0), dealt)
+	var ratio := clampf(float(enemy.hp) / float(enemy.max_hp), 0.0, 1.0)
+	var bar: Polygon2D = enemy.bar
+	bar.scale.x = ratio
+	bar.position.x = -float(enemy.bar_width) * 0.5 * (1.0 - ratio)
+	bar.color = Color(0.35, 0.9, 0.35) if ratio > 0.5 else (Color(0.95, 0.8, 0.3) if ratio > 0.25 else Color(0.95, 0.35, 0.3))
+	if float(enemy.hp) <= 0.0:
+		_kill_enemy(enemy)
+
+func _kill_enemy(enemy: Dictionary) -> void:
+	enemy.dead = true
+	gold += int(enemy.reward)
+	var node: Node2D = enemy.node
+	var pos := node.position
+	_burst(pos + Vector2(0, -34), Color(0.65, 0.95, 0.45) if enemy.kind == "slime" else Color(1.0, 0.8, 0.4),
+		36 if enemy.kind == "boss" else 20, 240.0 if enemy.kind == "boss" else 180.0)
+	if enemy.kind == "boss":
+		shake = 8.0
+		_ring(pos, 130.0, Color(1.0, 0.85, 0.4, 0.9))
+		_show_message("Król Ogrów pokonany! +%d ●" % int(enemy.reward))
+	enemies.erase(enemy)
+	var sprite: Sprite2D = node.get_meta("sprite")
+	var tween := create_tween()
+	tween.set_parallel(true)
+	tween.tween_property(sprite, "scale", sprite.scale * Vector2(1.25, 0.35), 0.28)
+	tween.tween_property(node, "modulate:a", 0.0, 0.3)
+	tween.chain().tween_callback(node.queue_free)
+	_update_hud()
+
+# ------------------------------------------------------------------ animacje i efekty
+
+func _animate_entities(dt: float) -> void:
+	for enemy in enemies:
+		var node: Node2D = enemy.node
+		var sprite: Sprite2D = node.get_meta("sprite")
+		var height := float(node.get_meta("height"))
+		var dir := path_direction(float(enemy.distance))
+		if absf(dir.x) > 0.15:
+			sprite.flip_h = dir.x < 0.0
+		var walk := time * (7.0 if enemy.kind == "bat" else 5.2) + float(enemy.phase)
+		if enemy.kind == "slime":
+			var squash := sin(walk * 1.7)
+			sprite.scale = Vector2.ONE * float(node.get_meta("base_scale")) * Vector2(1.0 + squash * 0.10, 1.0 - squash * 0.12)
+			sprite.position.y = float(node.get_meta("sprite_base_y")) - absf(sin(walk * 1.7)) * 5.0
+		elif enemy.kind == "bat":
+			sprite.position.y = float(node.get_meta("sprite_base_y")) + sin(walk * 2.4) * 7.0
+			sprite.scale = Vector2.ONE * float(node.get_meta("base_scale")) * Vector2(1.0, 1.0 + sin(walk * 2.4) * 0.13)
+			sprite.rotation = sin(walk) * 0.08
+		else:
+			sprite.position.y = float(node.get_meta("sprite_base_y")) - absf(sin(walk)) * 3.5
+			sprite.rotation = sin(walk) * 0.045
+		enemy.flash = maxf(float(enemy.flash) - dt * 7.0, 0.0)
+		var flash := float(enemy.flash)
+		var tint := Color(1.0 + flash * 1.6, 1.0 + flash * 1.6, 1.0 + flash * 1.6)
+		if float(enemy.slow_timer) > 0.0:
+			tint = Color(0.65, 0.9, 1.25)
+		sprite.modulate = tint
+	for tower in towers:
+		var node: Node2D = tower.node
+		if node.has_meta("glow"):
+			var glow: Sprite2D = node.get_meta("glow")
+			var pulse := 0.88 + sin(time * 3.2 + float(tower.phase)) * 0.16
+			glow.scale = Vector2.ONE * pulse
+			glow.modulate.a = 0.32 + sin(time * 3.2 + float(tower.phase)) * 0.12
+
+func _burst(pos: Vector2, color: Color, amount: int, speed_value: float) -> void:
+	var particles := CPUParticles2D.new()
+	particles.position = pos
+	particles.amount = amount
+	particles.lifetime = 0.55
+	particles.one_shot = true
+	particles.explosiveness = 0.92
+	particles.direction = Vector2(0, -1)
+	particles.spread = 180.0
+	particles.initial_velocity_min = speed_value * 0.35
+	particles.initial_velocity_max = speed_value
+	particles.gravity = Vector2(0, 420)
+	particles.damping_min = 60.0
+	particles.damping_max = 140.0
+	particles.scale_amount_min = 0.035
+	particles.scale_amount_max = 0.085
+	particles.color = color
+	particles.texture = glow_texture
+	fx_layer.add_child(particles)
+	particles.emitting = true
+	var tween := create_tween()
+	tween.tween_interval(0.85)
+	tween.tween_callback(particles.queue_free)
+
+func _ring(pos: Vector2, radius: float, color: Color) -> void:
+	var line := Line2D.new()
+	line.points = _circle_points(radius)
+	line.closed = true
+	line.width = 5.0
+	line.default_color = color
+	line.antialiased = true
+	line.position = pos
+	line.scale = Vector2.ONE * 0.25
+	fx_layer.add_child(line)
+	var tween := create_tween()
+	tween.set_parallel(true)
+	tween.tween_property(line, "scale", Vector2.ONE, 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.tween_property(line, "modulate:a", 0.0, 0.34)
+	tween.chain().tween_callback(line.queue_free)
+
+func _damage_number(pos: Vector2, amount: float) -> void:
+	if damage_labels > 22:
+		return
+	damage_labels += 1
+	var label := _make_label(str(int(round(amount))), 24 if amount >= 25.0 else 19,
+		Color(1.0, 0.82, 0.35) if amount >= 25.0 else Color.WHITE)
+	label.position = pos + Vector2(randf_range(-12, 12), 0)
+	label.z_index = 50
+	fx_layer.add_child(label)
+	var tween := create_tween()
+	tween.set_parallel(true)
+	tween.tween_property(label, "position:y", label.position.y - 46.0, 0.65)
+	tween.tween_property(label, "modulate:a", 0.0, 0.65).set_delay(0.18)
+	tween.chain().tween_callback(func() -> void:
+		damage_labels -= 1
+		label.queue_free())
+
+# ------------------------------------------------------------------ sterowanie
+
+func _on_card_input(event: InputEvent, id: String) -> void:
+	var pressed: bool = (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) \
+		or (event is InputEventScreenTouch and event.pressed)
+	if not pressed or game_over or paused:
+		return
+	if gold < int(Data.TOWERS[id].cost):
+		_show_message("Za mało złota na: %s." % Data.TOWERS[id].label)
+		return
+	selected_tower_id = id
+	_close_tower_panel()
+	_show_message("%s — wskaż miejsce przy drodze." % Data.TOWERS[id].label)
+	_refresh_ghost()
+	_update_hud()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if game_over or paused:
+		return
+	if event is InputEventMouseMotion and selected_tower_id != "":
+		ghost_pos = _clamp_to_map(event.position)
+		_refresh_ghost()
+	elif event is InputEventScreenDrag and selected_tower_id != "":
+		ghost_pos = _clamp_to_map(event.position)
+		_refresh_ghost()
+	elif (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) \
+			or (event is InputEventScreenTouch and event.pressed):
+		var pos: Vector2 = event.position
+		if pos.y > 596:
+			return
+		if selected_tower_id != "":
+			ghost_pos = _clamp_to_map(pos)
+			_refresh_ghost()
+		else:
+			_inspect_at(pos)
+
+func _clamp_to_map(pos: Vector2) -> Vector2:
+	return Vector2(clampf(pos.x, 40, 1520), clampf(pos.y, 84, 592))
+
+func _refresh_ghost() -> void:
+	if selected_tower_id == "":
+		ghost.visible = false
+		confirm_bar.visible = false
+		return
+	var data: Dictionary = Data.TOWERS[selected_tower_id]
+	var error := placement_error(ghost_pos)
+	ghost_valid = error == ""
+	ghost.visible = true
+	ghost.position = ghost_pos
+	var range_value := float(data.range)
+	ghost_range_fill.polygon = _circle_points(range_value)
+	ghost_range_edge.points = _circle_points(range_value)
+	ghost_range_fill.color = Color(0.55, 1.0, 0.6, 0.10) if ghost_valid else Color(1.0, 0.35, 0.3, 0.12)
+	ghost_range_edge.default_color = Color(0.7, 1.0, 0.7, 0.9) if ghost_valid else Color(1.0, 0.4, 0.35, 0.9)
+	ghost_sprite.texture = textures[selected_tower_id]
+	var height := float(data.height)
+	var ghost_scale := height / float(ghost_sprite.texture.get_height())
+	var display_width := float(ghost_sprite.texture.get_width()) * ghost_scale
+	var sink := _building_sink(selected_tower_id)
+	ghost_footprint.points = _ellipse_points(
+		Vector2(display_width * 0.52, maxf(14.0, height * 0.135)), 48)
+	ghost_footprint.position = Vector2(0, 4)
+	ghost_footprint.default_color = Color(0.75, 1.0, 0.75, 0.95) if ghost_valid else Color(1.0, 0.5, 0.45, 0.95)
+	ghost_center.color = ghost_footprint.default_color
+	ghost_sprite.scale = Vector2.ONE * ghost_scale
+	ghost_sprite.position = Vector2(0, -height * 0.5 + sink)
+	ghost_sprite.modulate = Color(1, 1, 1, 0.85) if ghost_valid else Color(1, 0.45, 0.4, 0.8)
+	confirm_bar.visible = true
+	confirm_label.text = "%s: %s" % [data.label, "miejsce jest dobre" if ghost_valid else error.to_lower()]
+	confirm_button.text = "POSTAW ● %d" % int(data.cost)
+	confirm_button.disabled = not ghost_valid
+
+func _on_confirm_placement() -> void:
+	if selected_tower_id == "" or not ghost_valid:
+		return
+	var id := selected_tower_id
+	if place_tower(id, ghost_pos):
+		_show_message("Postawiono: %s." % Data.TOWERS[id].label)
+		if gold >= int(Data.TOWERS[id].cost):
+			_refresh_ghost()
+		else:
+			_cancel_placement()
+		_update_hud()
+
+func _cancel_placement() -> void:
+	selected_tower_id = ""
+	ghost.visible = false
+	confirm_bar.visible = false
+	_update_hud()
+
+func _inspect_at(pos: Vector2) -> void:
+	for tower in towers:
+		if pos.distance_to(tower.position + Vector2(0, -40)) < 62.0:
+			inspected_tower = tower
+			_refresh_tower_panel()
+			return
+	_close_tower_panel()
+
+func _refresh_tower_panel() -> void:
+	if inspected_tower.is_empty():
+		tower_panel.visible = false
+		if inspected_range:
+			inspected_range.visible = false
+		return
+	var data: Dictionary = Data.TOWERS[inspected_tower.id]
+	var level := int(inspected_tower.level)
+	var stats := tower_stats(inspected_tower)
+	tower_panel_label.text = "%s poz. %d  •  obrażenia %.0f" % [data.label, level, float(stats.damage)]
+	if level >= 3:
+		upgrade_button.text = "MAKS. POZIOM"
+		upgrade_button.disabled = true
+	else:
+		var cost := int(round(float(data.cost) * 0.75 * float(level)))
+		upgrade_button.text = "ULEPSZ ● %d" % cost
+		upgrade_button.disabled = gold < cost
+	sell_button.text = "SPRZEDAJ ● %d" % int(float(inspected_tower.invested) * 0.6)
+	tower_panel.visible = true
+	_refresh_inspected_range()
+
+func _on_upgrade_pressed() -> void:
+	if inspected_tower.is_empty() or int(inspected_tower.level) >= 3:
+		return
+	var cost := int(round(float(Data.TOWERS[inspected_tower.id].cost) * 0.75 * float(inspected_tower.level)))
+	if gold < cost:
+		return
+	gold -= cost
+	inspected_tower.invested = int(inspected_tower.invested) + cost
+	inspected_tower.level = int(inspected_tower.level) + 1
+	var node: Node2D = inspected_tower.node
+	_burst(node.position + Vector2(0, -60), Color(1.0, 0.85, 0.4), 28, 210.0)
+	_ring(node.position, 62.0, Color(1.0, 0.85, 0.4, 0.9))
+	var sprite: Sprite2D = node.get_meta("sprite")
+	var base_scale := float(node.get_meta("base_scale"))
+	var tween := create_tween()
+	tween.tween_property(sprite, "scale", Vector2.ONE * base_scale * 1.14, 0.14)
+	tween.tween_property(sprite, "scale", Vector2.ONE * base_scale, 0.22)
+	_refresh_tower_panel()
+	_update_hud()
+
+func _on_sell_pressed() -> void:
+	if inspected_tower.is_empty():
+		return
+	gold += int(float(inspected_tower.invested) * 0.6)
+	(inspected_tower.node as Node).queue_free()
+	towers.erase(inspected_tower)
+	_close_tower_panel()
+	_update_hud()
+
+func _on_speed_pressed() -> void:
+	speed = 2.0 if speed == 1.0 else (3.0 if speed == 2.0 else 1.0)
+	speed_button.text = "x%d" % int(speed)
+
+func _on_pause_pressed() -> void:
+	if game_over:
+		return
+	paused = not paused
+	pause_panel.visible = paused
+
+# ------------------------------------------------------------------ demo do screenshotów
+
+func _setup_demo() -> void:
+	if "demo-inspect" in OS.get_cmdline_user_args():
+		place_tower("archer", Vector2(590, 405), true)
+		place_tower("cannon", Vector2(780, 330), true)
+		place_tower("frost", Vector2(920, 470), true)
+		place_tower("bolt", Vector2(1120, 380), true)
+		_inspect_at(Vector2(1120, 340))
+		_show_message("Piorun — zasięg zbudowanej wieży.")
+		_update_hud()
+		return
+	if "demo-place" in OS.get_cmdline_user_args():
+		place_tower("archer", Vector2(590, 405), true)
+		place_tower("frost", Vector2(920, 470), true)
+		selected_tower_id = "bolt"
+		ghost_pos = Vector2(780, 330)
+		_refresh_ghost()
+		_show_message("Piorun — wskaż miejsce przy drodze.")
+		_update_hud()
+		return
+	place_tower("archer", Vector2(590, 405), true)
+	place_tower("cannon", Vector2(780, 330), true)
+	place_tower("frost", Vector2(920, 470), true)
+	place_tower("bolt", Vector2(1120, 380), true)
+	wave = 4
+	wave_running = true
+	spawn_enemy("slime", 210.0)
+	spawn_enemy("bat", 330.0)
+	spawn_enemy("orc", 470.0)
+	spawn_enemy("knight", 610.0)
+	spawn_enemy("slime", 700.0)
+	spawn_enemy("orc", 820.0)
+	spawn_enemy("bat", 930.0)
+	spawn_enemy("boss", 1040.0)
+	for tower in towers:
+		tower.timer = 0.05
+	_show_message("Fala 4 nadchodzi!")
+	_update_hud()
+
+func _save_demo_screenshot() -> void:
+	for i in 34:
+		await get_tree().process_frame
+	if not ("demo-place" in OS.get_cmdline_user_args()) and not ("demo-inspect" in OS.get_cmdline_user_args()):
+		for tower in towers:
+			if tower.id == "bolt":
+				for enemy in enemies:
+					if enemy.kind == "boss" and not bool(enemy.dead):
+						_lightning_strike(tower, enemy, tower_stats(tower))
+		for i in 3:
+			await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var image := get_viewport().get_texture().get_image()
+	var path := "res://screenshot-painted-prototype.png"
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("shot="):
+			path = arg.trim_prefix("shot=")
+	image.save_png(path)
+	print("DEMO_SHOT_SAVED ", path, " ", image.get_size())
+	get_tree().quit()

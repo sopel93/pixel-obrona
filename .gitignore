@@ -20,3 +20,8 @@ build/
 *.apk
 *.aab
 *.keystore
+
+# Working screenshots (kept locally, not in repo)
+screenshot-*.png
+screenshot-*.png.import
+assets/painted/raw/
