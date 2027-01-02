@@ -27,7 +27,7 @@ jobs:
       - name: Install Godot 4
         uses: chickensoft-games/setup-godot@v1
         with:
-          version: 4.4.1
+          version: 4.8.0
           use-dotnet: false
       - name: Import and parse project
         run: timeout 60s godot --headless --editor --path . --quit
@@ -41,3 +41,13 @@ jobs:
         run: timeout 60s godot --headless --path . --script res://tests/test_art_assets.gd
       - name: Run mechanics regression tests
         run: timeout 60s godot --headless --path . --script res://tests/test_mechanics.gd
+      - name: Run menu and map selection regression tests
+        run: timeout 60s godot --headless --path . --script res://tests/test_menu_maps.gd
+      - name: Run progress save regression tests
+        run: timeout 60s godot --headless --path . --script res://tests/test_progress.gd
+      - name: Run tower specialization regression tests
+        run: timeout 60s godot --headless --path . --script res://tests/test_specializations.gd
+      - name: Run audio regression tests
+        run: timeout 60s godot --headless --path . --script res://tests/test_audio.gd
+      - name: Run perk and balance regression tests
+        run: timeout 60s godot --headless --path . --script res://tests/test_perks.gd
