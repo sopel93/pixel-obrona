@@ -93,19 +93,22 @@ func stars(map_id: String) -> int:
 func best_score(map_id: String) -> int:
 	return int(maps.get(map_id, {}).get("best_score", 0))
 
-## Łąka zawsze dostępna; Las po ukończeniu Łąki (cel i nagroda,
-## a trudniejsza mapa nie przytłacza na samym początku).
+## Mapy odblokowują się po kolei w kolejności z Data.MAPS:
+## pierwsza zawsze dostępna, każda następna po ukończeniu poprzedniej
+## (cel i nagroda, a trudniejsza mapa nie przytłacza na początku).
 func is_unlocked(map_id: String) -> bool:
-	if map_id == "laka":
+	var ids := Data.map_ids()
+	var index := ids.find(map_id)
+	if index < 0:
+		return false
+	if index == 0:
 		return true
-	if map_id == "las":
-		return is_completed("laka")
-	return false
+	return is_completed(str(ids[index - 1]))
 
 func unlock_hint(map_id: String) -> String:
-	if map_id == "las" and not is_unlocked(map_id):
-		return "Ukończ Łąkę, aby odblokować Las"
-	return ""
+	if is_unlocked(map_id):
+		return ""
+	return str(Data.MAPS.get(map_id, {}).get("unlock_hint", ""))
 
 static func _as_bool(value: Variant) -> bool:
 	return value if value is bool else false

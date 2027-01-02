@@ -32,6 +32,7 @@ var wave: int = 0
 var wave_running := false
 var paused := false
 var game_over := false
+var won := false
 var speed := 1.0
 var time := 0.0
 
@@ -100,6 +101,14 @@ var spec_title_label: Label
 var spec_button_a: Button
 var spec_button_b: Button
 var choosing_spec := false
+var perk_panel: PanelContainer
+var perk_title_label: Label
+var perk_buttons: Array[Button] = []
+var perk_label: Label
+var choosing_perk := false
+var perk_offers: Array = []
+var perk_counts: Dictionary = {}
+var perk_rng := RandomNumberGenerator.new()
 
 ## Zapis postępu/ustawień i dźwięk. save_path_override ustawiają testy
 ## przed dodaniem sceny do drzewa, żeby nie ruszać prawdziwego zapisu.
@@ -112,6 +121,7 @@ var _segments: Array[Dictionary] = []
 var _path_total := 0.0
 
 func _ready() -> void:
+	perk_rng.randomize()
 	demo_mode = "demo-shot" in OS.get_cmdline_user_args()
 	save_game = SaveGameScript.new(save_path_override if save_path_override != "" else SaveGameScript.DEFAULT_PATH)
 	save_game.load_progress()
@@ -457,10 +467,16 @@ func _build_hud() -> void:
 	message_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	layer.add_child(message_label)
 
+	perk_label = _make_label("", 19, Color(1.0, 0.88, 0.55))
+	perk_label.position = Vector2(16, 74)
+	perk_label.size = Vector2(470, 30)
+	layer.add_child(perk_label)
+
 	_build_cards(layer)
 	_build_confirm_bar(layer)
 	_build_tower_panel(layer)
 	_build_spec_panel(layer)
+	_build_perk_panel(layer)
 	_build_overlays(layer)
 
 func _build_cards(layer: CanvasLayer) -> void:
@@ -601,7 +617,7 @@ func _close_spec_panel() -> void:
 	_refresh_tower_panel()
 
 func _upgrade_cost(tower: Dictionary) -> int:
-	return int(round(float(Data.TOWERS[tower.id].cost) * 0.75 * float(tower.level)))
+	return int(round(float(Data.TOWERS[tower.id].cost) * 1.15 * float(tower.level)))
 
 func choose_specialization(branch: String) -> bool:
 	if inspected_tower.is_empty() or int(inspected_tower.level) != 2:
@@ -651,6 +667,122 @@ func _apply_spec_gem(tower: Dictionary) -> void:
 	node.add_child(gem)
 	node.set_meta("spec_gem", gem)
 	node.set_meta("spec_gem_base_y", gem.position.y)
+
+## Panel wyboru perku co 2 ukończone fale: 3 duże karty, gra
+## wstrzymana na czas wyboru (jak przy specjalizacji).
+func _build_perk_panel(layer: CanvasLayer) -> void:
+	perk_panel = PanelContainer.new()
+	perk_panel.position = Vector2(190, 128)
+	perk_panel.custom_minimum_size = Vector2(1220, 464)
+	perk_panel.visible = false
+	perk_panel.add_theme_stylebox_override("panel", _panel_style(Color(0.13, 0.10, 0.07, 0.97), Color(1.0, 0.85, 0.35), 20, 4))
+	layer.add_child(perk_panel)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 16)
+	perk_panel.add_child(column)
+	perk_title_label = _make_label("Wybierz wzmocnienie", 38, Color(1, 0.88, 0.5))
+	perk_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(perk_title_label)
+	var hint := _make_label("Perk działa do końca tej mapy i kumuluje się z poprzednimi.", 21)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(hint)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 18)
+	column.add_child(row)
+	for i in 3:
+		var button := _make_button("", 26)
+		button.custom_minimum_size = Vector2(388, 272)
+		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		button.pressed.connect(_on_perk_button.bind(i))
+		row.add_child(button)
+		perk_buttons.append(button)
+
+func perk_count(perk_id: String) -> int:
+	return int(perk_counts.get(perk_id, 0))
+
+## Pula losowania: perki pod typ wieży tylko, gdy gracz ma taką wieżę,
+## więc żadna z 3 ofert nie jest martwa.
+func perk_pool() -> Array:
+	var pool: Array = []
+	for perk_id in Data.PERKS:
+		var required := str(Data.PERKS[perk_id].requires_tower)
+		if required == "" or towers.any(func(t: Dictionary) -> bool: return str(t.id) == required):
+			pool.append(perk_id)
+	return pool
+
+func roll_perk_offers() -> Array:
+	var pool := perk_pool()
+	var offers: Array = []
+	while offers.size() < 3 and not pool.is_empty():
+		var index := perk_rng.randi_range(0, pool.size() - 1)
+		offers.append(pool[index])
+		pool.remove_at(index)
+	return offers
+
+func perk_description(perk_id: String) -> String:
+	var desc := str(Data.PERKS[perk_id].desc)
+	if perk_id == "treasure":
+		desc = "Od razu +%d ● oraz\n+10%% nagród za wrogów." % Data.treasure_gold(wave)
+	var owned := perk_count(perk_id)
+	if owned > 0:
+		desc += "\n(Masz już: x%d)" % owned
+	return desc
+
+func open_perk_choice(offers: Array = []) -> void:
+	perk_offers = offers if not offers.is_empty() else roll_perk_offers()
+	perk_title_label.text = "Fala %d odparta — wybierz wzmocnienie" % wave
+	for i in perk_buttons.size():
+		if i < perk_offers.size():
+			var perk_id := str(perk_offers[i])
+			perk_buttons[i].visible = true
+			perk_buttons[i].text = "%s\n%s\n\n%s" % [
+				str(Data.PERKS[perk_id].icon), str(Data.PERKS[perk_id].name),
+				perk_description(perk_id)]
+		else:
+			perk_buttons[i].visible = false
+	choosing_perk = true
+	perk_panel.visible = true
+	sound.play("spec_choose")
+
+func _on_perk_button(index: int) -> void:
+	if index < perk_offers.size():
+		choose_perk(str(perk_offers[index]))
+
+func choose_perk(perk_id: String) -> bool:
+	if not choosing_perk or not Data.PERKS.has(perk_id):
+		return false
+	perk_counts[perk_id] = perk_count(perk_id) + 1
+	choosing_perk = false
+	perk_offers = []
+	perk_panel.visible = false
+	if perk_id == "treasure":
+		gold += Data.treasure_gold(wave)
+		_burst(Vector2(800, 300), Color(1.0, 0.84, 0.35), 36, 240.0)
+	sound.play("upgrade")
+	_show_message("Perk: %s (x%d)." % [str(Data.PERKS[perk_id].name), perk_count(perk_id)])
+	_refresh_perk_label()
+	_refresh_tower_panel()
+	_update_hud()
+	return true
+
+func _refresh_perk_label() -> void:
+	if not perk_label:
+		return
+	var parts: Array[String] = []
+	for perk_id in Data.PERKS:
+		if perk_count(perk_id) > 0:
+			parts.append("%s x%d" % [str(Data.PERKS[perk_id].icon), perk_count(perk_id)])
+	perk_label.text = "Perki: " + "  ".join(parts) if not parts.is_empty() else ""
+
+## Mnożniki perków używane w statystykach wież i ekonomii.
+func perk_range_mult() -> float:
+	return pow(1.08, float(perk_count("range")))
+
+func perk_reward_mult() -> float:
+	return pow(1.10, float(perk_count("treasure")))
+
+func perk_enemy_speed_mult() -> float:
+	return maxf(pow(0.94, float(perk_count("slow_enemies"))), 0.70)
 
 func _build_overlays(layer: CanvasLayer) -> void:
 	end_panel = PanelContainer.new()
@@ -729,10 +861,11 @@ func _build_menu() -> void:
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	menu_layer.add_child(subtitle)
 
-	var card_x := 245.0
+	# Cztery karty map w jednym rzędzie (368 px + odstępy = 1544 px).
+	var card_x := 28.0
 	for map_id in Data.map_ids():
 		_build_menu_card(map_id, Vector2(card_x, 192))
-		card_x += 590.0
+		card_x += 392.0
 
 	var play := _make_button("▶  GRAJ", 42)
 	play.position = Vector2(620, 524)
@@ -763,7 +896,7 @@ func _build_menu() -> void:
 	menu_layer.add_child(menu_mute_button)
 	_refresh_mute_buttons()
 
-	var version := _make_label("v0.5.0", 20, Color(1, 0.96, 0.86, 0.75))
+	var version := _make_label("v0.9.0", 20, Color(1, 0.96, 0.86, 0.75))
 	version.position = Vector2(1470, 672)
 	version.size = Vector2(100, 28)
 	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -774,7 +907,7 @@ func _build_menu_card(map_id: String, pos: Vector2) -> void:
 	var data: Dictionary = Data.MAPS[map_id]
 	var card := PanelContainer.new()
 	card.position = pos
-	card.custom_minimum_size = Vector2(520, 306)
+	card.custom_minimum_size = Vector2(368, 306)
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	menu_layer.add_child(card)
 	var column := VBoxContainer.new()
@@ -783,7 +916,7 @@ func _build_menu_card(map_id: String, pos: Vector2) -> void:
 	card.add_child(column)
 	var thumb := TextureRect.new()
 	thumb.texture = textures["map_" + map_id]
-	thumb.custom_minimum_size = Vector2(0, 130)
+	thumb.custom_minimum_size = Vector2(0, 118)
 	thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -791,26 +924,26 @@ func _build_menu_card(map_id: String, pos: Vector2) -> void:
 	var name_row := HBoxContainer.new()
 	name_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(name_row)
-	var name_label := _make_label(str(data.label), 36, Color(1, 0.9, 0.6))
+	var name_label := _make_label(str(data.label), 30, Color(1, 0.9, 0.6))
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	name_row.add_child(name_label)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	name_row.add_child(spacer)
-	var badge := _make_label("✓ WYBRANA", 22, Color(0.65, 0.95, 0.45))
+	var badge := _make_label("✓ WYBRANA", 20, Color(0.65, 0.95, 0.45))
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	name_row.add_child(badge)
-	var desc := _make_label(str(data.description), 20)
+	var desc := _make_label(str(data.description), 19)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(desc)
 	var info := _make_label("%s  •  %d fal  •  %d ● na start" % [
 		str(data.difficulty), Data.wave_count(map_id), int(data.start_gold)],
-		20, Color(1, 0.84, 0.35))
+		19, Color(1, 0.84, 0.35))
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(info)
-	var progress := _make_label("", 22, Color(1.0, 0.85, 0.35))
+	var progress := _make_label("", 21, Color(1.0, 0.85, 0.35))
 	progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(progress)
 	menu_progress_labels[map_id] = progress
@@ -825,16 +958,16 @@ func _build_menu_card(map_id: String, pos: Vector2) -> void:
 func _build_lock_overlay(map_id: String, pos: Vector2) -> void:
 	var overlay := Control.new()
 	overlay.position = pos
-	overlay.size = Vector2(520, 306)
+	overlay.size = Vector2(368, 306)
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	menu_layer.add_child(overlay)
 	var shade := ColorRect.new()
 	shade.color = Color(0.03, 0.05, 0.04, 0.74)
-	shade.size = Vector2(520, 306)
+	shade.size = Vector2(368, 306)
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay.add_child(shade)
 	var lock := Node2D.new()
-	lock.position = Vector2(260, 118)
+	lock.position = Vector2(184, 118)
 	overlay.add_child(lock)
 	var shackle := Line2D.new()
 	var arc := PackedVector2Array()
@@ -868,14 +1001,16 @@ func _build_lock_overlay(map_id: String, pos: Vector2) -> void:
 	keyhole_stem.color = Color(0.2, 0.13, 0.04)
 	lock.add_child(keyhole_stem)
 	var locked_label := _make_label("ZABLOKOWANA", 32, Color(1, 0.9, 0.6))
-	locked_label.position = Vector2(60, 204)
-	locked_label.size = Vector2(400, 42)
+	locked_label.position = Vector2(24, 192)
+	locked_label.size = Vector2(320, 42)
 	locked_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	locked_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay.add_child(locked_label)
-	var hint_label := _make_label(save_game.unlock_hint(map_id), 23)
-	hint_label.position = Vector2(30, 250)
-	hint_label.size = Vector2(460, 34)
+	var hint_label := _make_label(
+		save_game.unlock_hint(map_id).replace(", aby odblokować ", ",\naby odblokować "), 18)
+	hint_label.position = Vector2(16, 238)
+	hint_label.size = Vector2(336, 52)
+	hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay.add_child(hint_label)
@@ -983,17 +1118,23 @@ func _reset_game() -> void:
 	wave = 0
 	wave_running = false
 	game_over = false
+	won = false
 	paused = false
 	speed = start_speed
 	selected_tower_id = ""
 	inspected_tower = {}
 	choosing_spec = false
+	choosing_perk = false
+	perk_offers = []
+	perk_counts = {}
 	if is_node_ready():
 		end_panel.visible = false
 		pause_panel.visible = false
 		confirm_bar.visible = false
 		tower_panel.visible = false
 		spec_panel.visible = false
+		perk_panel.visible = false
+		_refresh_perk_label()
 		ghost.visible = false
 		if inspected_range:
 			inspected_range.visible = false
@@ -1014,6 +1155,9 @@ func _update_hud() -> void:
 	if game_over:
 		wave_button.text = "KONIEC"
 		wave_button.disabled = true
+	elif choosing_perk:
+		wave_button.text = "★ PERK"
+		wave_button.disabled = true
 	elif wave_running:
 		wave_button.text = "FALA TRWA…"
 		wave_button.disabled = true
@@ -1033,7 +1177,7 @@ func _update_hud() -> void:
 		card.modulate = Color.WHITE if affordable else Color(0.55, 0.55, 0.55)
 
 func _process(delta: float) -> void:
-	if in_menu or paused or game_over or choosing_spec:
+	if in_menu or paused or game_over or choosing_spec or choosing_perk:
 		return
 	_update_game(minf(delta, 0.05) * speed)
 
@@ -1052,7 +1196,8 @@ func _update_game(dt: float) -> void:
 		world.position = Vector2.ZERO
 
 func start_wave() -> void:
-	if wave_running or game_over or wave >= Data.wave_count(current_map_id):
+	if wave_running or game_over or choosing_perk or choosing_spec \
+			or wave >= Data.wave_count(current_map_id):
 		return
 	wave += 1
 	spawn_queue = Data.wave_queue(wave, current_map_id)
@@ -1091,7 +1236,7 @@ func spawn_enemy(kind: String, distance: float) -> Dictionary:
 	node.add_child(bar_fg)
 	var enemy := {
 		"kind": kind, "hp": hp, "max_hp": hp, "distance": distance,
-		"speed": float(data.speed), "reward": int(data.reward),
+		"speed": float(data.speed) * perk_enemy_speed_mult(), "reward": int(data.reward),
 		"flying": bool(data.flying), "armored": bool(data.armored),
 		"lives": int(data.lives), "node": node, "bar": bar_fg,
 		"bar_width": bar_width, "slow_timer": 0.0, "slow_factor": 0.0,
@@ -1125,7 +1270,11 @@ func _enemy_escaped(enemy: Dictionary) -> void:
 	_show_message("%s dotarł do zamku! -%d ♥" % [Data.ENEMIES[enemy.kind].label, int(enemy.lives)])
 	(enemy.node as Node).queue_free()
 	enemies.erase(enemy)
-	if lives <= 0:
+	if enemy.kind == "boss":
+		# Król Ogrów w zamku to porażka, nawet gdy zostały życia.
+		_show_message("Król Ogrów zdobył zamek!")
+		_end_game(false)
+	elif lives <= 0:
 		lives = 0
 		_end_game(false)
 	_update_hud()
@@ -1134,18 +1283,23 @@ func _check_wave_end() -> void:
 	if not wave_running or not spawn_queue.is_empty() or not enemies.is_empty() or game_over:
 		return
 	wave_running = false
-	var bonus := 20 + wave * 4
+	var bonus := 8 + wave
 	gold += bonus
 	if wave >= Data.wave_count(current_map_id):
 		_end_game(true)
+	elif wave % 2 == 0:
+		# Co 2 ukończone fale (nie po ostatniej): wybór perku 1 z 3.
+		_show_message("Fala %d odparta! Bonus +%d ●" % [wave, bonus])
+		open_perk_choice()
 	else:
 		_show_message("Fala %d odparta! Bonus +%d ●" % [wave, bonus])
 	_update_hud()
 
-func _end_game(won: bool) -> void:
+func _end_game(victory: bool) -> void:
 	game_over = true
+	won = victory
 	end_panel.visible = true
-	if won:
+	if victory:
 		var result: Dictionary = save_game.record_victory(current_map_id, lives, gold)
 		_persist()
 		sound.play("victory")
@@ -1225,6 +1379,7 @@ func tower_stats(tower: Dictionary) -> Dictionary:
 		"slow": float(data.slow), "slow_time": float(data.slow_time),
 		"can_hit_flying": bool(data.can_hit_flying),
 		"pierce": false, "stun": 0.0,
+		"crit_chance": 0.0, "armored_mult": 1.0,
 	}
 	var spec: Dictionary = Data.specialization(
 		str(tower.id), str(tower.get("specialization", "")))
@@ -1238,6 +1393,24 @@ func tower_stats(tower: Dictionary) -> Dictionary:
 		stats.slow_time = float(stats.slow_time) + float(spec.slow_time_add)
 		stats.pierce = bool(spec.pierce)
 		stats.stun = float(spec.stun)
+	# Perki (kumulujące się w obrębie mapy).
+	stats.damage = float(stats.damage) * pow(1.12, float(perk_count("damage")))
+	stats.cooldown = float(stats.cooldown) / pow(1.10, float(perk_count("rate")))
+	stats.range = float(stats.range) * perk_range_mult()
+	match str(tower.id):
+		"archer":
+			stats.damage = float(stats.damage) * pow(1.30, float(perk_count("archer")))
+		"cannon":
+			stats.damage = float(stats.damage) * pow(1.30, float(perk_count("cannon")))
+			stats.splash = float(stats.splash) * pow(1.25, float(perk_count("cannon")))
+		"frost":
+			stats.damage = float(stats.damage) * pow(1.30, float(perk_count("frost")))
+			stats.slow = clampf(float(stats.slow) + 0.12 * float(perk_count("frost")), 0.0, 0.85)
+		"bolt":
+			stats.damage = float(stats.damage) * pow(1.15, float(perk_count("bolt")))
+			stats.chain = mini(int(stats.chain) + perk_count("bolt"), 9)
+	stats.crit_chance = 1.0 - pow(0.88, float(perk_count("crit")))
+	stats.armored_mult = pow(1.35, float(perk_count("armored")))
 	return stats
 
 func _update_towers(dt: float) -> void:
@@ -1295,6 +1468,8 @@ func _fire(tower: Dictionary, target: Dictionary, stats: Dictionary) -> void:
 		"damage": float(stats.damage), "splash": float(stats.splash),
 		"slow": float(stats.slow), "slow_time": float(stats.slow_time),
 		"pierce": bool(stats.get("pierce", false)),
+		"crit_chance": float(stats.get("crit_chance", 0.0)),
+		"armored_mult": float(stats.get("armored_mult", 1.0)),
 		"speed": 430.0 if tower.id == "cannon" else 560.0,
 		"history": [from],
 	})
@@ -1364,19 +1539,25 @@ func _projectile_hit(projectile: Dictionary, target: Dictionary, pos: Vector2) -
 			if bool(enemy.dead) or bool(enemy.flying):
 				continue
 			if (enemy.node as Node2D).position.distance_to(pos) <= float(projectile.splash):
-				damage_enemy(enemy, float(projectile.damage), str(projectile.from_tower))
+				damage_enemy(enemy, float(projectile.damage), str(projectile.from_tower),
+					false, float(projectile.get("crit_chance", 0.0)),
+					float(projectile.get("armored_mult", 1.0)))
 	elif float(projectile.slow) > 0.0:
 		sound.play("hit")
 		_burst(pos, Color(0.6, 0.9, 1.0), 18, 170.0)
 		_ring(pos, 44.0, Color(0.6, 0.9, 1.0, 0.85))
 		target.slow_timer = float(projectile.slow_time)
 		target.slow_factor = float(projectile.slow)
-		damage_enemy(target, float(projectile.damage), str(projectile.from_tower))
+		damage_enemy(target, float(projectile.damage), str(projectile.from_tower),
+			false, float(projectile.get("crit_chance", 0.0)),
+			float(projectile.get("armored_mult", 1.0)))
 	else:
 		sound.play("hit")
 		_burst(pos, Color(1.0, 0.9, 0.6), 7, 130.0)
 		damage_enemy(target, float(projectile.damage), str(projectile.from_tower),
-			bool(projectile.get("pierce", false)))
+			bool(projectile.get("pierce", false)),
+			float(projectile.get("crit_chance", 0.0)),
+			float(projectile.get("armored_mult", 1.0)))
 
 func _lightning_strike(tower: Dictionary, first: Dictionary, stats: Dictionary) -> void:
 	var data: Dictionary = Data.TOWERS[tower.id]
@@ -1405,8 +1586,10 @@ func _lightning_strike(tower: Dictionary, first: Dictionary, stats: Dictionary) 
 		_burst(end, Color(0.8, 0.6, 1.0), 12, 180.0)
 		if float(stats.get("stun", 0.0)) > 0.0:
 			enemy.stun_timer = maxf(float(enemy.get("stun_timer", 0.0)), float(stats.stun))
-		damage_enemy(enemy, damage, "bolt")
-		damage *= 0.7
+		damage_enemy(enemy, damage, "bolt", false,
+			float(stats.get("crit_chance", 0.0)),
+			float(stats.get("armored_mult", 1.0)))
+		damage *= 0.75
 	for width_color in [[7.0, Color(0.65, 0.4, 1.0, 0.55)], [3.0, Color(1, 1, 1, 0.95)]]:
 		var line := Line2D.new()
 		line.points = points
@@ -1431,12 +1614,17 @@ func _jagged_points(a: Vector2, b: Vector2) -> PackedVector2Array:
 		points.append(a.lerp(b, t) + perpendicular * offset)
 	return points
 
-func damage_enemy(enemy: Dictionary, amount: float, source: String, pierce: bool = false) -> void:
+func damage_enemy(enemy: Dictionary, amount: float, source: String, pierce: bool = false,
+		crit_chance: float = 0.0, armored_mult: float = 1.0) -> void:
 	if bool(enemy.dead):
 		return
 	var dealt := amount
-	if bool(enemy.armored) and source == "archer" and not pierce:
-		dealt *= 0.5
+	if bool(enemy.armored):
+		dealt *= armored_mult
+		if source == "archer" and not pierce:
+			dealt *= 0.5
+	if crit_chance > 0.0 and randf() < crit_chance:
+		dealt *= 2.5
 	enemy.hp = float(enemy.hp) - dealt
 	enemy.flash = 1.0
 	_damage_number((enemy.node as Node2D).position + Vector2(0, -float(Data.ENEMIES[enemy.kind].height) - 22.0), dealt)
@@ -1450,7 +1638,8 @@ func damage_enemy(enemy: Dictionary, amount: float, source: String, pierce: bool
 
 func _kill_enemy(enemy: Dictionary) -> void:
 	enemy.dead = true
-	gold += int(enemy.reward)
+	var reward := int(round(float(enemy.reward) * perk_reward_mult()))
+	gold += reward
 	sound.play("boss_die" if enemy.kind == "boss" else "enemy_die")
 	var node: Node2D = enemy.node
 	var pos := node.position
@@ -1459,7 +1648,7 @@ func _kill_enemy(enemy: Dictionary) -> void:
 	if enemy.kind == "boss":
 		shake = 8.0
 		_ring(pos, 130.0, Color(1.0, 0.85, 0.4, 0.9))
-		_show_message("Król Ogrów pokonany! +%d ●" % int(enemy.reward))
+		_show_message("Król Ogrów pokonany! +%d ●" % reward)
 	enemies.erase(enemy)
 	var sprite: Sprite2D = node.get_meta("sprite")
 	var tween := create_tween()
@@ -1573,7 +1762,7 @@ func _damage_number(pos: Vector2, amount: float) -> void:
 func _on_card_input(event: InputEvent, id: String) -> void:
 	var pressed: bool = (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) \
 		or (event is InputEventScreenTouch and event.pressed)
-	if not pressed or game_over or paused:
+	if not pressed or game_over or paused or choosing_perk or choosing_spec:
 		return
 	if gold < int(Data.TOWERS[id].cost):
 		sound.play("error")
@@ -1586,7 +1775,7 @@ func _on_card_input(event: InputEvent, id: String) -> void:
 	_update_hud()
 
 func _unhandled_input(event: InputEvent) -> void:
-	if in_menu or game_over or paused or choosing_spec:
+	if in_menu or game_over or paused or choosing_spec or choosing_perk:
 		return
 	if event is InputEventMouseMotion and selected_tower_id != "":
 		ghost_pos = _clamp_to_map(event.position)
@@ -1618,7 +1807,7 @@ func _refresh_ghost() -> void:
 	ghost_valid = error == ""
 	ghost.visible = true
 	ghost.position = ghost_pos
-	var range_value := float(data.range)
+	var range_value := float(data.range) * perk_range_mult()
 	ghost_range_fill.polygon = _circle_points(range_value)
 	ghost_range_edge.points = _circle_points(range_value)
 	ghost_range_fill.color = Color(0.55, 1.0, 0.6, 0.10) if ghost_valid else Color(1.0, 0.35, 0.3, 0.12)
@@ -1642,7 +1831,7 @@ func _refresh_ghost() -> void:
 	confirm_button.disabled = not ghost_valid
 
 func _on_confirm_placement() -> void:
-	if selected_tower_id == "" or not ghost_valid:
+	if choosing_perk or selected_tower_id == "" or not ghost_valid:
 		return
 	var id := selected_tower_id
 	if place_tower(id, ghost_pos):
@@ -1695,7 +1884,7 @@ func _refresh_tower_panel() -> void:
 	_refresh_inspected_range()
 
 func _on_upgrade_pressed() -> void:
-	if inspected_tower.is_empty() or int(inspected_tower.level) >= 3:
+	if choosing_perk or inspected_tower.is_empty() or int(inspected_tower.level) >= 3:
 		return
 	# Poziom 2 → 3 wymaga wyboru specjalizacji (osobny panel).
 	if int(inspected_tower.level) == 2:
@@ -1735,7 +1924,7 @@ func _on_speed_pressed() -> void:
 	speed_button.text = "x%d" % int(speed)
 
 func _on_pause_pressed() -> void:
-	if game_over:
+	if game_over or choosing_perk:
 		return
 	paused = not paused
 	pause_panel.visible = paused
@@ -1750,11 +1939,27 @@ func _setup_demo() -> void:
 		if "demo-menu-progress" in args:
 			save_game.record_victory("laka", 13, 240)
 			save_game.record_victory("las", 9, 180)
+			save_game.record_victory("pustynia", 8, 210)
 		select_map("laka")
 		_refresh_menu_cards()
 		return
 	if "demo-menu" in args:
 		select_map("las" if "demo-menu-las" in args else "laka")
+		return
+	if "demo-perk" in args:
+		start_game("laka")
+		place_tower("archer", Vector2(590, 405), true)
+		place_tower("cannon", Vector2(780, 330), true)
+		place_tower("frost", Vector2(920, 470), true)
+		place_tower("bolt", Vector2(1120, 380), true)
+		perk_counts = {"damage": 1}
+		_refresh_perk_label()
+		wave = 4
+		gold = 214
+		spawn_enemy("orc", 470.0)
+		spawn_enemy("knight", 610.0)
+		open_perk_choice(["bolt", "crit", "treasure"])
+		_update_hud()
 		return
 	if "demo-spec" in args:
 		start_game("laka")
@@ -1782,6 +1987,34 @@ func _setup_demo() -> void:
 				tower.specialization = "A" if i % 2 == 0 else "B"
 				_apply_spec_gem(tower)
 		_show_message("Specjalizacje: klejnot nad wieżą (A/B).")
+		_update_hud()
+		return
+	if "demo-pustynia" in args or "demo-lodowa" in args:
+		var demo_map := "pustynia" if "demo-pustynia" in args else "lodowa"
+		start_game(demo_map)
+		if demo_map == "pustynia":
+			place_tower("archer", Vector2(700, 420), true)
+			place_tower("cannon", Vector2(1140, 175), true)
+			place_tower("frost", Vector2(880, 360), true)
+			place_tower("bolt", Vector2(1050, 470), true)
+			wave = 6
+			_show_message("Pustynia — droga w kształcie S przy oazie.")
+		else:
+			place_tower("archer", Vector2(600, 300), true)
+			place_tower("cannon", Vector2(1050, 330), true)
+			place_tower("frost", Vector2(760, 440), true)
+			place_tower("bolt", Vector2(1150, 240), true)
+			wave = 7
+			_show_message("Lodowa twierdza — mroźny finał kampanii.")
+		wave_running = true
+		spawn_enemy("slime", 200.0)
+		spawn_enemy("bat", 420.0)
+		spawn_enemy("orc", 680.0)
+		spawn_enemy("knight", 950.0)
+		spawn_enemy("orc", 1150.0)
+		spawn_enemy("bat", 1300.0)
+		for tower in towers:
+			tower.timer = 0.05
 		_update_hud()
 		return
 	if "demo-map2-towers" in args:
@@ -1863,7 +2096,9 @@ func _save_demo_screenshot() -> void:
 	if not ("demo-place" in args) and not ("demo-inspect" in args) \
 			and not ("demo-menu" in args) and not ("demo-map2-towers" in args) \
 			and not ("demo-menu-progress" in args) and not ("demo-menu-locked" in args) \
-			and not ("demo-spec" in args) and not ("demo-specs-grid" in args):
+			and not ("demo-spec" in args) and not ("demo-specs-grid" in args) \
+			and not ("demo-perk" in args) \
+			and not ("demo-pustynia" in args) and not ("demo-lodowa" in args):
 		for tower in towers:
 			if tower.id == "bolt":
 				for enemy in enemies:

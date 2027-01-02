@@ -13,15 +13,15 @@ func _run() -> void:
 	root.add_child(game)
 	await process_frame
 
-	_check(game.gold == 160 and game.lives == 15, "start: 160 złota, 15 żyć")
+	_check(game.gold == 170 and game.lives == 15, "start: 170 złota, 15 żyć")
 	# Stawianie: dobre miejsce działa i kosztuje, droga i staw odrzucają.
 	_check(game.place_tower("archer", Vector2(590, 405)), "Łucznik powinien stanąć przy drodze")
-	_check(game.gold == 115, "postawienie Łucznika kosztuje 45")
+	_check(game.gold == 125, "postawienie Łucznika kosztuje 45")
 	_check(not game.place_tower("frost", Vector2(590, 405)), "zajęte miejsce ma być odrzucone")
 	_check(game.placement_error(Vector2(360, 405)) != "", "droga ma być zablokowana")
 	_check(game.placement_error(Vector2(398, 140)) != "", "staw ma być zablokowany")
 	_check(game.place_tower("cannon", Vector2(780, 330)), "Armata powinna stanąć w środku łąki")
-	_check(game.gold == 30, "po Armacie zostaje 30 złota")
+	_check(game.gold == 35, "po Armacie (90) zostaje 35 złota")
 	_check(not game.place_tower("bolt", Vector2(920, 470)), "za mało złota na Pioruna")
 
 	# Fala startuje i spawnuje wrogów; symulacja kilku sekund bez błędów.
@@ -37,6 +37,7 @@ func _run() -> void:
 	var boss: Dictionary = game.spawn_enemy("boss", game._path_total - 1.0)
 	game._update_game(0.2)
 	_check(game.lives == lives_before - 5, "przeciek Bossa ma zabierać 5 żyć")
+	_check(game.game_over and not game.won, "Boss w zamku = porażka mimo żyć")
 
 	# Ulepszenie zwiększa obrażenia.
 	var tower: Dictionary = game.towers[0]

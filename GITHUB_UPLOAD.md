@@ -7,7 +7,7 @@ już są na gałęzi — wgrywasz tylko same PNG i WAV, bez zmiany nazw.
 Po wgraniu wszystkich plików CI na PR #10 powinno przejść na zielono
 i dopiero wtedy można mergować PR do `main`.
 
-## 1. Grafiki PNG (12 plików) -> assets/painted/
+## 1. Grafiki PNG (14 plików) -> assets/painted/
 
 Link uploadu na właściwą gałąź i do właściwego folderu:
 https://github.com/sopel93/pixel-obrona/upload/feature/painted-fantasy-prototype/assets/painted
@@ -22,6 +22,8 @@ Wgraj te pliki:
 - enemy_slime.png
 - map_laka.png
 - map_las.png
+- map_lodowa.png
+- map_pustynia.png
 - tower_archer.png
 - tower_bolt.png
 - tower_cannon.png
@@ -65,7 +67,7 @@ https://github.com/sopel93/pixel-obrona/tree/feature/painted-fantasy-prototype/a
 i użyj **Add file -> Upload files**, przeciągając cały folder `audio`
 z plikami WAV (GitHub zachowa strukturę folderu).
 
-## 3. Workflow CI (4 nowe kroki testów)
+## 3. Workflow CI (5 nowych kroków testów)
 
 Narzędzie pusha nie ma też uprawnienia do plików workflow, więc dopisz
 ręcznie na końcu pliku `.github/workflows/godot-check.yml` na tej gałęzi:
@@ -82,10 +84,13 @@ Doklej na końcu (po kroku „Run mechanics regression tests"):
         run: timeout 60s godot --headless --path . --script res://tests/test_specializations.gd
       - name: Run audio regression tests
         run: timeout 60s godot --headless --path . --script res://tests/test_audio.gd
+      - name: Run perk and balance regression tests
+        run: timeout 60s godot --headless --path . --script res://tests/test_perks.gd
 ```
 
 Zapisz przez **Commit changes**. Bez tego kroku CI przejdzie, ale nie będzie
-uruchamiać 4 nowych testów (menu/mapy, zapis postępu, specjalizacje, audio).
+uruchamiać 5 nowych testów (menu/mapy, zapis postępu, specjalizacje, audio,
+perki i balans).
 
 ## 4. Po wgraniu
 

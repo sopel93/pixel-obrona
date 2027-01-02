@@ -25,3 +25,6 @@ build/
 screenshot-*.png
 screenshot-*.png.import
 assets/painted/raw/
+
+# Generated Android Gradle build template (Godot export)
+android/

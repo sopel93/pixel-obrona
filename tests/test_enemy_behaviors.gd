@@ -12,8 +12,10 @@ func _run() -> void:
 	for wave_number in range(2, Data.WAVES.size() + 1):
 		var ratio := Data.wave_total_hp(wave_number) / Data.wave_total_hp(wave_number - 1)
 		_check(ratio < 1.9, "fala %d rośnie za mocno: x%.2f" % [wave_number, ratio])
-	# Piorun wzmocniony względem starej wersji (14 -> 18).
-	_check(float(Data.TOWERS.bolt.damage) >= 18.0, "Piorun ma mieć co najmniej 18 obrażeń")
+	# Piorun wzmocniony w 0.7.0 (18 -> 22 obrażenia, szybszy, tańszy).
+	_check(float(Data.TOWERS.bolt.damage) >= 22.0, "Piorun ma mieć co najmniej 22 obrażenia")
+	_check(float(Data.TOWERS.bolt.cooldown) <= 1.0 and int(Data.TOWERS.bolt.cost) <= 100,
+		"Piorun ma strzelać co 1,0 s i kosztować co najwyżej 100")
 	# Armata nie trafia latających, Łucznik tak; Rycerz/Boss opancerzeni.
 	_check(not bool(Data.TOWERS.cannon.can_hit_flying), "Armata nie powinna trafiać Nietoperzy")
 	_check(bool(Data.ENEMIES.bat.flying), "Nietoperz ma latać")

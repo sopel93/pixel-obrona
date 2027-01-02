@@ -1,6 +1,6 @@
 extends SceneTree
 
-## Zapis postępu: gwiazdki, rekord, odblokowanie Lasu, ustawienia,
+## Zapis postępu: gwiazdki, rekord, łańcuch odblokowań map, ustawienia,
 ## odporność na uszkodzony plik i integracja z menu.
 const SaveGameScript := preload("res://scripts/save_game.gd")
 const TEST_PATH := "user://test_progress.cfg"
@@ -21,7 +21,14 @@ func _run() -> void:
 	save.load_progress()
 	_check(save.is_unlocked("laka"), "Łąka dostępna od razu")
 	_check(not save.is_unlocked("las"), "Las zablokowany na starcie")
+	_check(not save.is_unlocked("pustynia"), "Pustynia zablokowana na starcie")
+	_check(not save.is_unlocked("lodowa"), "Lodowa zablokowana na starcie")
 	_check(save.unlock_hint("las") != "", "podpowiedź odblokowania Lasu")
+	_check(save.unlock_hint("pustynia") == "Ukończ Las, aby odblokować Pustynię",
+		"podpowiedź odblokowania Pustyni")
+	_check(save.unlock_hint("lodowa") == "Ukończ Pustynię, aby odblokować Lodową twierdzę",
+		"podpowiedź odblokowania Lodowej")
+	_check(not save.is_unlocked("nie_ma_takiej"), "nieznana mapa niedostępna")
 	_check(not save.is_completed("laka") and save.stars("laka") == 0, "brak postępu na starcie")
 	_check(not save.muted and save.start_speed == 1.0, "domyślne ustawienia")
 
@@ -40,6 +47,18 @@ func _run() -> void:
 	_check(int(result.score) == 1150, "wynik = życia*100 + złoto")
 	_check("las" in result.newly_unlocked, "Las nowo odblokowany")
 	_check(save.is_unlocked("las"), "Las odblokowany po Łące")
+	_check(not save.is_unlocked("pustynia"), "Pustynia nadal zablokowana po samej Łące")
+	_check(save.unlock_hint("laka") == "", "brak podpowiedzi dla odblokowanej mapy")
+	# Łańcuch dalej: Las odblokowuje Pustynię, Pustynia Lodową.
+	var result_las: Dictionary = save.record_victory("las", 9, 180)
+	_check("pustynia" in result_las.newly_unlocked, "Pustynia nowo odblokowana po Lesie")
+	_check(save.is_unlocked("pustynia"), "Pustynia odblokowana po Lesie")
+	_check(not save.is_unlocked("lodowa"), "Lodowa nadal zablokowana po Lesie")
+	var result_pustynia: Dictionary = save.record_victory("pustynia", 8, 210)
+	_check("lodowa" in result_pustynia.newly_unlocked, "Lodowa nowo odblokowana po Pustyni")
+	_check(save.is_unlocked("lodowa"), "Lodowa odblokowana po Pustyni")
+	_check(save.stars("pustynia") == 2 and save.best_score("pustynia") == 1010,
+		"gwiazdki i rekord Pustyni zapisane")
 	# Słabszy wynik nie obniża gwiazdek ani rekordu.
 	save.record_victory("laka", 3, 20)
 	_check(save.stars("laka") == 2, "gwiazdki nie spadają")
@@ -53,6 +72,8 @@ func _run() -> void:
 	reloaded.load_progress()
 	_check(reloaded.is_completed("laka") and reloaded.stars("laka") == 2, "postęp po odczycie")
 	_check(reloaded.is_unlocked("las"), "odblokowanie po odczycie")
+	_check(reloaded.is_completed("pustynia") and reloaded.is_unlocked("lodowa"),
+		"postęp Pustyni i odblokowanie Lodowej po odczycie")
 	_check(reloaded.muted and reloaded.start_speed == 2.0, "ustawienia po odczycie")
 
 	# Uszkodzony plik: wartości domyślne, bez wywrotki.
@@ -128,7 +149,7 @@ func _run() -> void:
 		push_error("Progress tests failed: %d" % failures)
 		quit(1)
 		return
-	print("PASS: save/load, stars, Las unlock, settings, corrupt data, menu progress")
+	print("PASS: save/load, stars, map unlock chain, settings, corrupt data, menu progress")
 	quit(0)
 
 func _check(condition: bool, message: String) -> void:
