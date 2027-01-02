@@ -8,4 +8,4 @@ The pull-request workflow performs one validation sequence for the active PR. It
 
 The former standalone `test_tower_interactions.gd` was removed because it duplicated tower-panel coverage and its headless runner did not terminate reliably. Its useful assertions are retained in `test_tower_panel.gd`.
 
-All scripts run with Godot 4.4.1 in headless mode. CI does not replace visual, touch-control or gameplay checks on a physical Android device.
+All scripts run with Godot 4.8-stable in headless mode. CI does not replace visual, touch-control or gameplay checks on a physical Android device.
